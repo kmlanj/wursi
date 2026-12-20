@@ -9,6 +9,14 @@ A radial menu for After Effects 2024+ (Windows). Hold **Shift+Space**, flick to 
 - **Your picture in the hub:** Ctrl+right-click the hub to set a picture; the wheel's accent colour comes from it.
 - **Customizable:** in Window > Extensions > Wursi you can add, remove, rename, hide and reorder groups and tools, and edit ease curves.
 
+## Install
+
+1. Download `Wursi-*.zip` from [Releases](https://github.com/kmlanj/wursi/releases) and unzip it.
+2. Close After Effects, then right-click `install.cmd` > **Run as administrator**. It finds the newest After Effects under Program Files. For another folder, run `install.cmd "D:\path\to\Adobe After Effects 2024"`.
+3. Start After Effects and hold **Shift+Space** over a comp. Settings are in Window > Extensions > Wursi.
+
+Needs Windows 10 or 11 and After Effects 2024 or later.
+
 ## Build
 
 Needs Visual Studio 2022 (C++ build tools) and the [After Effects SDK](https://developer.adobe.com/after-effects/) unzipped into `sdk\`.
