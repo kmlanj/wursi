@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wursi</title>
+<style>
+  :root { --bg:#1d1d1f; --card:#262628; --row:#2e2e31; --line:#3a3a3e; --text:#e8e8ec; --dim:#9a9aa2; --accent:#ff00f0; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:12px/1.4 "Segoe UI", system-ui, sans-serif; }
+  header { position:sticky; top:0; z-index:2; background:var(--bg); padding:10px 10px 8px; border-bottom:1px solid var(--line); }
+  .bar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .bar + .bar { margin-top:8px; }
+  select, input, button { font:inherit; color:var(--text); background:var(--row); border:1px solid var(--line); border-radius:6px; padding:4px 7px; }
+  input[type=checkbox] { accent-color:var(--accent); width:14px; height:14px; padding:0; }
+  button { cursor:pointer; }
+  button:hover { border-color:#5a5a60; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#111; font-weight:600; }
+  button.primary:disabled { background:var(--row); border-color:var(--line); color:var(--dim); cursor:default; }
+  button.icon { padding:2px 7px; background:none; border-color:transparent; color:var(--dim); }
+  button.icon:hover { color:var(--text); border-color:var(--line); }
+  #wheel { flex:1; min-width:140px; }
+  #status { color:var(--dim); margin-left:auto; }
+  main { padding:10px; }
+  #preview { display:block; margin:0 auto 10px; width:220px; height:220px; }
+  #preview text { font-size:10px; fill:var(--text); text-anchor:middle; dominant-baseline:middle; pointer-events:none; }
+  .group { background:var(--card); border:1px solid var(--line); border-radius:8px; margin-bottom:8px; }
+  .group.off { opacity:.5; }
+  .ghead { display:flex; gap:6px; align-items:center; padding:6px 6px 6px 4px; }
+  .ghead input[type=text] { flex:1; min-width:0; font-weight:600; background:transparent; border-color:transparent; }
+  .ghead input[type=text]:hover, .ghead input[type=text]:focus { border-color:var(--line); background:var(--row); }
+  .badge { color:var(--dim); font-size:11px; white-space:nowrap; }
+  .tools { padding:0 6px 6px 22px; }
+  .group.collapsed .tools { display:none; }
+  .tool { display:flex; gap:6px; align-items:center; padding:3px 4px; border-radius:6px; }
+  .tool:hover { background:var(--row); }
+  .tool.off .name, .tool.off svg { opacity:.45; }
+  .tool .name { flex:1; min-width:0; background:transparent; border-color:transparent; }
+  .tool .name:hover, .tool .name:focus { border-color:var(--line); background:var(--row); }
+  .tool svg { width:18px; height:18px; flex:none; color:var(--text); }
+  .grip { cursor:grab; color:var(--dim); padding:0 2px; user-select:none; }
+  .add { display:flex; gap:6px; margin-top:4px; }
+  .add select { flex:1; min-width:0; color:var(--dim); }
+  .drop-before { box-shadow:0 -2px 0 var(--accent); }
+  .drop-after { box-shadow:0 2px 0 var(--accent); }
+  .drop-into { outline:1px dashed var(--accent); }
+  [tabindex]:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  #msg { color:var(--dim); padding:20px 10px; display:none; }
+  dialog { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:14px; width:300px; }
+  dialog::backdrop { background:#000a; }
+  #ce { display:block; width:270px; height:270px; touch-action:none; cursor:crosshair; }
+  .nums { display:grid; grid-template-columns:repeat(4, 1fr); gap:4px; margin:8px 0; }
+  .nums input { width:100%; }
+  .presets { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:10px; }
+  .presets button { font-size:11px; padding:2px 6px; }
+  .right { display:flex; gap:6px; justify-content:flex-end; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <select id="wheel" title="Which wheel: the one that opens for this selection"></select>
+    <button id="save" class="primary" disabled>Save</button>
+    <span id="status"></span>
+  </div>
+  <div class="bar">
+    <button id="addGroup">+ Group</button>
+    <select id="addKease" title="Every preset in a Kease folder, as one group"><option value="">+ Kease folder…</option></select>
+    <button id="revert" title="Drop unsaved changes">Revert</button>
+    <button id="reset" title="This wheel back to the built-in one">Reset wheel</button>
+  </div>
+</header>
+<main>
+  <div id="msg"></div>
+  <svg id="preview" viewBox="-110 -110 220 220" aria-label="Wheel preview"></svg>
+  <div id="groups"></div>
+</main>
+
+<dialog id="curveDlg">
+  <canvas id="ce" width="540" height="540"></canvas>
+  <div class="nums">
+    <input id="x1" type="number" step="0.01" min="0" max="1" aria-label="x1">
+    <input id="y1" type="number" step="0.01" aria-label="y1">
+    <input id="x2" type="number" step="0.01" min="0" max="1" aria-label="x2">
+    <input id="y2" type="number" step="0.01" aria-label="y2">
+  </div>
+  <div class="presets" id="cePresets"></div>
+  <div class="right"><button id="ceCancel">Cancel</button><button id="ceOk" class="primary">Done</button></div>
+</dialog>
+
+<script>
+// AE Wheel settings: edits layout.txt next to the plugin (Support Files\Plug-ins\AEWheel). The wheel re-reads it the
+// next time it opens. catalog.txt (every tool, written by the plugin) and layout.default.txt (the built-in wheels)
+// come from the plugin too; Kease presets are read straight from Kease's own folder.
+const fs = require('fs'), path = require('path');
+const $ = id => document.getElementById(id);
+const KEASE = path.join(process.env.APPDATA || '', 'Kease');
+let dir = '', catalog = {}, wheels = [], layout = {}, defaults = {}, keaseFolders = [], keaseKeys = {}, cur = '', dirty = false;
+
+// ---------- layout.txt ----------
+function parseLayout(text) {
+  const out = {};
+  let w = null, g = null;
+  for (let line of text.split(/\r?\n/)) {
+    line = line.trim();
+    if (!line || line[0] === '#') continue;
+    if (line[0] === '[') { w = out[line.slice(1, line.indexOf(']'))] = []; g = null; continue; }
+    if (!w) continue;
+    if (line.startsWith('slice')) {
+      const off = line[5] === '-';
+      w.push(g = { label: line.slice(off ? 6 : 5).split('|')[0].trim(), on: !off, tools: [], open: true });
+      continue;
+    }
+    if (!g) continue;
+    const off = line[0] === '-', f = line.slice(off ? 1 : 0).split('|').map(s => s.trim());
+    g.tools.push({ id: f[0], label: f[1] || '', on: !off });
+  }
+  return out;
+}
+
+function serialize() {
+  let s = '# Wursi layout. Edit it in Window > Extensions > Wursi, or by hand:\n' +
+          '#   [wheel]  /  slice Label  /  tool-id | Label   (a leading - switches off)\n';
+  for (const w of wheels) {
+    s += `\n[${w.key}]\n`;
+    for (const g of layout[w.key] || []) {
+      s += `slice${g.on ? '' : '-'} ${g.label}\n`;
+      for (const t of g.tools) s += `  ${t.on ? '' : '-'}${t.id}${t.label ? ' | ' + t.label : ''}\n`;
+    }
+  }
+  return s;
+}
+
+const clean = s => s.replace(/[|\r\n\[\]]/g, '').trim();  // the file's separators can't go in a label
+
+// ---------- curves ----------
+const CURVE = /^curve:([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)$/;
+function bez(x1, y1, x2, y2) {
+  x1 = Math.max(0.001, x1); x2 = Math.min(0.999, x2);
+  return [{ t: 0, v: 0, outInf: x1, outSpeed: y1 / x1, outType: 0 },
+          { t: 1, v: 1, inInf: 1 - x2, inSpeed: (1 - y2) / (1 - x2), inType: 0 }];
+}
+function keysOf(id) {
+  const m = CURVE.exec(id);
+  if (m) return bez(+m[1], +m[2], +m[3], +m[4]);
+  return id.startsWith('kease:') ? keaseKeys[id.slice(6)] || null : null;
+}
+// Same drawing as the plugin's CurveSvg: value over time, fitted to the curve's own value range.
+function curvePath(k, X, Y) {
+  let d = `M${X(k[0].t)} ${Y(k[0].v)}`;
+  for (let i = 0; i + 1 < k.length; i++) {
+    const a = k[i], c = k[i + 1], dt = c.t - a.t;
+    if (a.outType === 2) d += `H${X(c.t)}V${Y(c.v)}`;
+    else if (a.outType === 1 && c.inType === 1) d += `L${X(c.t)} ${Y(c.v)}`;
+    else {
+      const h1 = a.outType === 1 ? dt / 3 : a.outInf * dt, h2 = c.inType === 1 ? dt / 3 : c.inInf * dt;
+      const s1 = a.outType === 1 ? (c.v - a.v) / dt : a.outSpeed, s2 = c.inType === 1 ? (c.v - a.v) / dt : c.inSpeed;
+      d += `C${X(a.t + h1)} ${Y(a.v + s1 * h1)} ${X(c.t - h2)} ${Y(c.v - s2 * h2)} ${X(c.t)} ${Y(c.v)}`;
+    }
+  }
+  return d;
+}
+function curveSvg(k) {
+  let lo = 0, hi = 1;
+  for (const x of k) lo = Math.min(lo, x.v), hi = Math.max(hi, x.v);
+  const d = curvePath(k, t => (3 + 18 * t).toFixed(1), v => (20 - 16 * (v - lo) / (hi - lo)).toFixed(1));
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="${d}"/></svg>`;
+}
+function iconOf(id) {
+  const k = keysOf(id);
+  if (k) return curveSvg(k);
+  return (catalog[id] && catalog[id].svg) || '<svg viewBox="0 0 24 24"></svg>';
+}
+const nameOf = id => (catalog[id] && (catalog[id].label || catalog[id].tip)) ||
+  (id.startsWith('kease:') ? id.slice(id.lastIndexOf('/') + 1) : id.startsWith('curve:') ? 'Ease' : id);
+
+// ---------- Kease ----------
+const TYPES = { 6612: 1, 6613: 0, 6614: 2 };
+function loadKease() {
+  keaseFolders = []; keaseKeys = {};
+  const root = path.join(KEASE, 'Presets');
+  if (!fs.existsSync(root)) return;
+  let order = [];
+  try { order = JSON.parse(fs.readFileSync(path.join(KEASE, 'Kease index.kease'), 'utf8')).tabOrder.map(p => p.split('/').pop()); } catch (e) {}
+  const all = fs.readdirSync(root).filter(f => fs.statSync(path.join(root, f)).isDirectory());
+  for (const folder of order.filter(f => all.includes(f)).concat(all.filter(f => !order.includes(f)))) {
+    const presets = [];
+    for (const file of fs.readdirSync(path.join(root, folder)).filter(f => f.endsWith('.kease'))) {
+      try {
+        const j = JSON.parse(fs.readFileSync(path.join(root, folder, file), 'utf8')), name = file.slice(0, -6);
+        const keys = j.presetData.map(d => ({
+          t: d.time, v: d.value, inType: TYPES[d.intTypeIn] || 0, outType: TYPES[d.intTypeOut] || 0,
+          inInf: d.tempEaseIn[0].influence / 100, inSpeed: d.tempEaseIn[0].speed,
+          outInf: d.tempEaseOut[0].influence / 100, outSpeed: d.tempEaseOut[0].speed }));
+        if (keys.length < 2) continue;
+        keaseKeys[folder + '/' + name] = keys;
+        presets.push({ name, index: j.index || 0 });
+      } catch (e) {}  // a preset Kease itself couldn't use either
+    }
+    presets.sort((a, b) => a.index - b.index);
+    if (presets.length) keaseFolders.push({ folder, presets: presets.map(p => p.name) });
+  }
+}
+
+// ---------- load / save ----------
+function read(name) { try { return fs.readFileSync(path.join(dir, name), 'utf8'); } catch (e) { return null; } }
+
+function load() {
+  const cat = read('catalog.txt'), def = read('layout.default.txt');
+  if (!cat || !def) {
+    $('msg').style.display = 'block';
+    $('msg').textContent = 'Open the wheel in After Effects once (it writes its tool list next to the plugin), then reopen this panel.';
+    return;
+  }
+  catalog = {}; wheels = [];
+  for (const line of cat.split(/\r?\n/)) {
+    const f = line.split('\t');
+    if (f[0] === 'wheel') wheels.push({ key: f[1], name: f[2] });
+    if (f[0] === 'tool') catalog[f[1]] = { label: f[2], tip: f[3], svg: (f[4] || '').replace(/ width="24" height="24"/, '') };
+  }
+  defaults = parseLayout(def);
+  layout = parseLayout(read('layout.txt') || def);
+  for (const w of wheels) if (!layout[w.key] || !layout[w.key].length) layout[w.key] = JSON.parse(JSON.stringify(defaults[w.key] || []));
+  loadKease();
+  $('wheel').innerHTML = wheels.map(w => `<option value="${w.key}">${w.name}</option>`).join('');
+  $('addKease').innerHTML = '<option value="">+ Kease folder…</option>' +
+    keaseFolders.map((f, i) => `<option value="${i}">${esc(f.folder)} (${f.presets.length})</option>`).join('');
+  cur = cur && layout[cur] ? cur : wheels[0].key;
+  $('wheel').value = cur;
+  setDirty(false);
+  render();
+}
+
+function save() {
+  fs.writeFileSync(path.join(dir, 'layout.txt'), serialize(), 'utf8');
+  setDirty(false);
+  $('status').textContent = 'Saved: the wheel uses it next time it opens';
+}
+
+function setDirty(d) { dirty = d; $('save').disabled = !d; $('status').textContent = d ? 'Unsaved changes' : ''; }
+function changed() { setDirty(true); render(); }
+
+// ---------- list ----------
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+function kind(g) {
+  const on = g.tools.filter(t => t.on);
+  if (!g.on) return 'off';
+  if (!on.length) return 'empty: hidden';
+  if (on.length === 1) return 'direct: fires on release';
+  if (on.length === 9 && on.every(t => t.id.startsWith('anchor_'))) return '3×3 grid';
+  return on.length + ' tools';
+}
+
+function addOptions() {
+  const tools = Object.keys(catalog).filter(id => !id.startsWith('curve:')).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+  const eases = Object.keys(catalog).filter(id => id.startsWith('curve:'));
+  let h = '<option value="">+ Tool…</option><option value="new-curve">New ease curve…</option><optgroup label="Tools">' +
+    tools.map(id => `<option value="${esc(id)}">${esc(nameOf(id))}</option>`).join('') +
+    '</optgroup><optgroup label="Eases">' + eases.map(id => `<option value="${esc(id)}">${esc(nameOf(id))}</option>`).join('') + '</optgroup>';
+  for (const f of keaseFolders)
+    h += `<optgroup label="Kease: ${esc(f.folder)}">` +
+      f.presets.map(p => `<option value="${esc('kease:' + f.folder + '/' + p)}">${esc(p)}</option>`).join('') + '</optgroup>';
+  return h;
+}
+
+function render() {
+  const gs = layout[cur], opts = addOptions();
+  $('groups').innerHTML = gs.map((g, gi) => `
+    <section class="group${g.on ? '' : ' off'}${g.open ? '' : ' collapsed'}" data-g="${gi}" draggable="true">
+      <div class="ghead" tabindex="0" title="Drag, or Alt+↑/↓, to reorder">
+        <span class="grip" aria-hidden="true">⋮⋮</span>
+        <input type="checkbox" data-act="gon" ${g.on ? 'checked' : ''} aria-label="Show this group">
+        <input type="text" data-act="glabel" value="${esc(g.label)}" placeholder="${esc(g.tools[0] ? nameOf(g.tools[0].id) : 'Group')}" aria-label="Group name">
+        <span class="badge">${kind(g)}</span>
+        <button class="icon" data-act="gopen" aria-label="${g.open ? 'Collapse' : 'Expand'}">${g.open ? '▾' : '▸'}</button>
+        <button class="icon" data-act="gdel" aria-label="Delete group">✕</button>
+      </div>
+      <div class="tools">
+        ${g.tools.map((t, ti) => `
+          <div class="tool${t.on ? '' : ' off'}" data-t="${ti}" draggable="true" tabindex="0" title="${esc(t.id)}">
+            <span class="grip" aria-hidden="true">⋮⋮</span>
+            <input type="checkbox" data-act="ton" ${t.on ? 'checked' : ''} aria-label="Show this tool">
+            ${iconOf(t.id)}
+            <input type="text" class="name" data-act="tlabel" value="${esc(t.label)}" placeholder="${esc(nameOf(t.id))}" aria-label="Tool name">
+            ${CURVE.test(t.id) ? '<button class="icon" data-act="tcurve" aria-label="Edit curve">✎</button>' : ''}
+            <button class="icon" data-act="tdel" aria-label="Delete tool">✕</button>
+          </div>`).join('')}
+        <div class="add"><select data-act="tadd" aria-label="Add a tool">${opts}</select></div>
+      </div>
+    </section>`).join('');
+  preview();
+}
+
+// The wheel as it will open: enabled groups clockwise from the top (the plugin's own order and angles).
+function preview(hot) {
+  const gs = layout[cur].filter(g => g.on && g.tools.some(t => t.on)), n = gs.length, svg = $('preview');
+  $('status').textContent = n > 12 ? `${n} slices: past 12 they get hard to hit` : dirty ? 'Unsaved changes' : $('status').textContent;
+  if (!n) { svg.innerHTML = '<text>empty: the built-in wheel</text>'; return; }
+  const R0 = 38, R1 = 104, gap = 0.035, P = (r, a) => `${(r * Math.cos(a)).toFixed(1)} ${(r * Math.sin(a)).toFixed(1)}`;
+  let h = '<circle r="34" fill="#151517" stroke="#ff00f0" stroke-width="1.5"/>';
+  gs.forEach((g, i) => {
+    const step = 2 * Math.PI / n, mid = -Math.PI / 2 + i * step, a0 = mid - step / 2 + gap, a1 = mid + step / 2 - gap;
+    const large = a1 - a0 > Math.PI ? 1 : 0, gi = layout[cur].indexOf(g);
+    h += n === 1 ? `<circle r="71" fill="none" stroke="${gi === hot ? '#ff00f0' : '#332e33'}" stroke-width="66"/>`
+      : `<path d="M${P(R0, a0)} A${R0} ${R0} 0 ${large} 1 ${P(R0, a1)} L${P(R1, a1)} A${R1} ${R1} 0 ${large} 0 ${P(R1, a0)}Z" fill="${gi === hot ? '#ff00f0' : '#332e33'}"/>`;
+    const on = g.tools.filter(t => t.on), c = [71 * Math.cos(mid), 71 * Math.sin(mid)];
+    if (on.length === 1 && keysOf(on[0].id) && !g.label) {
+      h += `<g transform="translate(${c[0] - 9} ${c[1] - 9}) scale(.75)" color="#eee">${curveSvg(keysOf(on[0].id)).replace('<svg', '<svg width="24" height="24"')}</g>`;
+    } else {
+      const label = g.label || nameOf(on[0].id);
+      h += `<text x="${c[0].toFixed(1)}" y="${c[1].toFixed(1)}">${esc(label.length > 11 ? label.slice(0, 10) + '…' : label)}</text>`;
+    }
+  });
+  svg.innerHTML = h;
+}
+
+// ---------- editing ----------
+function target(el) {
+  const gEl = el.closest('.group'), tEl = el.closest('.tool');
+  const g = gEl ? layout[cur][+gEl.dataset.g] : null;
+  return { gEl, tEl, g, gi: gEl ? +gEl.dataset.g : -1, ti: tEl ? +tEl.dataset.t : -1, t: tEl && g ? g.tools[+tEl.dataset.t] : null };
+}
+
+$('groups').addEventListener('click', e => {
+  const act = e.target.dataset.act, { g, gi, t, ti } = target(e.target);
+  if (act === 'gopen') { g.open = !g.open; render(); }
+  else if (act === 'gdel' && confirm(`Delete the group "${g.label || 'untitled'}" and its ${g.tools.length} tool(s)?`)) { layout[cur].splice(gi, 1); changed(); }
+  else if (act === 'tdel') { g.tools.splice(ti, 1); changed(); }
+  else if (act === 'tcurve') editCurve(t);
+});
+$('groups').addEventListener('change', e => {
+  const act = e.target.dataset.act, { g, t } = target(e.target);
+  if (act === 'gon') g.on = e.target.checked;
+  else if (act === 'ton') t.on = e.target.checked;
+  else if (act === 'glabel') g.label = clean(e.target.value);
+  else if (act === 'tlabel') t.label = clean(e.target.value);
+  else if (act === 'tadd') {
+    const id = e.target.value;
+    if (!id) return;
+    if (id === 'new-curve') { const nt = { id: 'curve:0.33,0,0.67,1', label: '', on: true }; g.tools.push(nt); changed(); editCurve(nt); return; }
+    g.tools.push({ id, label: '', on: true });
+  } else return;
+  changed();
+});
+$('groups').addEventListener('mouseover', e => { const { gi } = target(e.target); preview(gi); });
+$('groups').addEventListener('mouseleave', () => preview());
+
+// Reorder: drag a group among groups, a tool within or between groups; or Alt+Up/Down on a focused row.
+let drag = null;
+function move(list, from, to, dest = list) {
+  const [x] = list.splice(from, 1);
+  if (dest === list && to > from) to--;
+  dest.splice(to, 0, x);
+}
+$('groups').addEventListener('dragstart', e => {
+  const { tEl, gi, ti } = target(e.target);
+  if (e.target.tagName === 'INPUT') { e.preventDefault(); return; }
+  drag = tEl ? { type: 'tool', gi, ti } : { type: 'group', gi };
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', '');
+  e.stopPropagation();
+});
+function dropSpot(e) {
+  const { gEl, tEl, gi, ti, g } = target(e.target);
+  if (!drag || !gEl) return null;
+  if (drag.type === 'group') {
+    const r = gEl.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+    return { el: gEl, cls: after ? 'drop-after' : 'drop-before', at: gi + (after ? 1 : 0) };
+  }
+  if (tEl) {
+    const r = tEl.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+    return { el: tEl, cls: after ? 'drop-after' : 'drop-before', gi, at: ti + (after ? 1 : 0) };
+  }
+  return { el: gEl, cls: 'drop-into', gi, at: g.tools.length };
+}
+let shown = null;
+function mark(s) {
+  if (shown) shown.el.classList.remove(shown.cls);
+  shown = s;
+  if (s) s.el.classList.add(s.cls);
+}
+$('groups').addEventListener('dragover', e => { const s = dropSpot(e); if (s) { e.preventDefault(); mark(s); } });
+$('groups').addEventListener('dragleave', e => { if (!$('groups').contains(e.relatedTarget)) mark(null); });
+$('groups').addEventListener('drop', e => {
+  e.preventDefault();
+  const s = dropSpot(e);
+  mark(null);
+  if (!s) return;
+  const gs = layout[cur];
+  if (drag.type === 'group') move(gs, drag.gi, s.at);
+  else {
+    gs[s.gi].open = true;
+    move(gs[drag.gi].tools, drag.ti, s.at, gs[s.gi].tools);
+  }
+  drag = null;
+  changed();
+});
+$('groups').addEventListener('dragend', () => { drag = null; mark(null); });
+$('groups').addEventListener('keydown', e => {
+  if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || !e.target.matches('.tool, .ghead')) return;
+  e.preventDefault();
+  const { tEl, g, gi, ti } = target(e.target), d = e.key === 'ArrowUp' ? -1 : 1;
+  const list = tEl ? g.tools : layout[cur], i = tEl ? ti : gi;
+  if (i + d < 0 || i + d >= list.length) return;
+  [list[i], list[i + d]] = [list[i + d], list[i]];
+  changed();
+  const sel = tEl ? `.group[data-g="${gi}"] .tool[data-t="${i + d}"]` : `.group[data-g="${i + d}"] .ghead`;
+  document.querySelector(sel).focus();
+});
+
+$('wheel').addEventListener('change', e => { cur = e.target.value; render(); });
+$('save').addEventListener('click', save);
+$('revert').addEventListener('click', () => { if (!dirty || confirm('Drop your unsaved changes?')) load(); });
+$('reset').addEventListener('click', () => {
+  if (!confirm('Put this wheel back to the built-in one? (Save to keep it.)')) return;
+  layout[cur] = JSON.parse(JSON.stringify(defaults[cur] || []));
+  changed();
+});
+$('addGroup').addEventListener('click', () => {
+  layout[cur].push({ label: 'New group', on: true, tools: [], open: true });
+  changed();
+  const last = document.querySelector('.group:last-child input[type=text]');
+  last.focus(); last.select();
+});
+$('addKease').addEventListener('change', e => {
+  const f = keaseFolders[+e.target.value];
+  e.target.value = '';
+  if (!f) return;
+  layout[cur].push({ label: f.folder, on: true, open: true, tools: f.presets.map(p => ({ id: `kease:${f.folder}/${p}`, label: '', on: true })) });
+  changed();
+});
+window.addEventListener('beforeunload', e => { if (dirty) e.returnValue = 'unsaved'; });
+
+// ---------- curve editor: drag the two handles (time across, value up; values may over/undershoot) ----------
+const CE = { tool: null, p: [0.33, 0, 0.67, 1], drag: -1, t0: 0 };
+const CE_PRESETS = { Linear: [0.333, 0.333, 0.667, 0.667], 'Easy ease': [0.333, 0, 0.667, 1], 'In med': [0.333, 0.333, 0.35, 1],
+  'Out med': [0.65, 0, 0.667, 0.667], 'S hard': [0.9, 0, 0.1, 1], Overshoot: [0.3, 0, 0.2, 1.4], Anticipate: [0.6, -0.4, 0.7, 1] };
+const ceCanvas = $('ce'), cx = ceCanvas.getContext('2d');
+const PAD = 70, SIZE = 540 - 2 * PAD, LO = -0.5, HI = 1.5;  // plot y covers -0.5..1.5 so handles can go past the ends
+const toX = t => PAD + t * SIZE;
+const plotY = v => 540 - PAD - (v - LO) / (HI - LO) * SIZE;
+function ceDraw(now) {
+  const [x1, y1, x2, y2] = CE.p, c = cx;
+  c.clearRect(0, 0, 540, 540);
+  c.strokeStyle = '#3a3a3e'; c.lineWidth = 2;
+  c.strokeRect(toX(0), plotY(1), SIZE, plotY(0) - plotY(1));
+  c.setLineDash([6, 6]); c.beginPath(); c.moveTo(toX(0), plotY(0)); c.lineTo(toX(1), plotY(1)); c.stroke(); c.setLineDash([]);
+  c.strokeStyle = '#ff00f0'; c.lineWidth = 3;
+  c.beginPath(); c.moveTo(toX(0), plotY(0)); c.lineTo(toX(x1), plotY(y1)); c.moveTo(toX(1), plotY(1)); c.lineTo(toX(x2), plotY(y2)); c.stroke();
+  c.strokeStyle = '#fff'; c.lineWidth = 5;
+  c.beginPath(); c.moveTo(toX(0), plotY(0)); c.bezierCurveTo(toX(x1), plotY(y1), toX(x2), plotY(y2), toX(1), plotY(1)); c.stroke();
+  c.fillStyle = '#ff00f0';
+  for (const [x, y] of [[x1, y1], [x2, y2]]) { c.beginPath(); c.arc(toX(x), plotY(y), 14, 0, 7); c.fill(); }
+  // A dot running the ease along a bar under the graph, looping.
+  const u = ((now - CE.t0) % 1400) / 1100, s = Math.min(1, u);
+  const yv = bezAt(s, x1, y1, x2, y2);
+  c.fillStyle = '#3a3a3e'; c.fillRect(toX(0), 515, SIZE, 4);
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(toX(Math.max(-0.1, Math.min(1.1, yv))), 517, 10, 0, 7); c.fill();
+  if ($('curveDlg').open) requestAnimationFrame(ceDraw);
+}
+function bezAt(x, x1, y1, x2, y2) {  // y at time x (solve the bezier's x(s) = x by bisection)
+  let lo = 0, hi = 1, s = x;
+  const B = (s, a, b) => 3 * (1 - s) * (1 - s) * s * a + 3 * (1 - s) * s * s * b + s * s * s;
+  for (let i = 0; i < 30; i++) { s = (lo + hi) / 2; if (B(s, x1, x2) < x) lo = s; else hi = s; }
+  return B(s, y1, y2);
+}
+function ceSync() { ['x1', 'y1', 'x2', 'y2'].forEach((k, i) => { $(k).value = +CE.p[i].toFixed(3); }); }
+function cePoint(e) {
+  const r = ceCanvas.getBoundingClientRect(), k = 540 / r.width;
+  return [((e.clientX - r.left) * k - PAD) / SIZE, LO + (540 - PAD - (e.clientY - r.top) * k) / SIZE * (HI - LO)];
+}
+ceCanvas.addEventListener('pointerdown', e => {
+  const [t, v] = cePoint(e), d = i => Math.hypot(CE.p[i * 2] - t, (CE.p[i * 2 + 1] - v) / 2);
+  CE.drag = d(0) < d(1) ? 0 : 1;
+  ceCanvas.setPointerCapture(e.pointerId);
+  ceCanvas.dispatchEvent(new PointerEvent('pointermove', e));
+});
+ceCanvas.addEventListener('pointermove', e => {
+  if (CE.drag < 0) return;
+  const [t, v] = cePoint(e);
+  CE.p[CE.drag * 2] = Math.max(0, Math.min(1, t));
+  CE.p[CE.drag * 2 + 1] = Math.max(LO, Math.min(HI, v));
+  ceSync();
+});
+ceCanvas.addEventListener('pointerup', () => { CE.drag = -1; });
+['x1', 'y1', 'x2', 'y2'].forEach((k, i) => $(k).addEventListener('input', e => {
+  const v = parseFloat(e.target.value);
+  if (!isNaN(v)) CE.p[i] = i % 2 ? Math.max(LO, Math.min(HI, v)) : Math.max(0, Math.min(1, v));
+}));
+$('cePresets').innerHTML = Object.keys(CE_PRESETS).map(n => `<button data-p="${n}">${n}</button>`).join('');
+$('cePresets').addEventListener('click', e => { const p = CE_PRESETS[e.target.dataset.p]; if (p) { CE.p = p.slice(); ceSync(); } });
+function editCurve(t) {
+  const m = CURVE.exec(t.id);
+  CE.tool = t;
+  CE.p = m ? [+m[1], +m[2], +m[3], +m[4]] : [0.33, 0, 0.67, 1];
+  CE.t0 = performance.now();
+  ceSync();
+  $('curveDlg').showModal();
+  requestAnimationFrame(ceDraw);
+}
+$('ceCancel').addEventListener('click', () => $('curveDlg').close());
+$('ceOk').addEventListener('click', () => {
+  CE.tool.id = 'curve:' + CE.p.map(v => +v.toFixed(3)).join(',');
+  $('curveDlg').close();
+  changed();
+});
+
+// ---------- start: the plugin folder is <AE>\Support Files\Plug-ins\AEWheel ----------
+window.__adobe_cep__.evalScript('Folder.appPackage.fsName', r => {
+  dir = path.join(r, 'Plug-ins', 'AEWheel');
+  load();
+});
+</script>
+</body>
+</html>

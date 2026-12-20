@@ -1,0 +1,16 @@
+# Adobe's After Effects SDK can't be redistributed: download it and unzip it into sdk\
+sdk/
+# build output
+obj/
+*.aex
+*.exp
+*.lib
+*.exe
+# written at runtime next to the plugin
+catalog.txt
+layout.txt
+layout.default.txt
+picture.png
+picture-src.*
+test/selftest.log
+graphify-out/
