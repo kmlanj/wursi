@@ -3,7 +3,7 @@
 //   slice Create | #RRGGBB      a slice (colour optional); "slice-" = switched off
 //     solid | New Solid | #hex  a tool by id (label and colour optional); "-solid" = switched off
 // A slice with one tool is a direct action; one with the nine anchor_* tools shows as the 3x3 grid. Tool ids are
-// wheel.jsx's action ids; "curve:x1,y1,x2,y2" is an ease. A wheel missing from the file keeps the built-in one.
+// wursi.jsx's action ids; "curve:x1,y1,x2,y2" is an ease. A wheel missing from the file keeps the built-in one.
 #include "Config.h"
 #include <shlobj.h>
 #include <algorithm>
@@ -135,10 +135,13 @@ const Item* Tool(Store& st, const std::string& id) {
 
 void BuildCatalog() {
   if (!g_catalog.empty()) return;
+  // Tools first: a direct slice (no icon of its own) must not shadow the same tool in a ring (Organize, Fold).
+  for (const Wheel& w : kWheels)
+    for (int s = 0; s < w.count; s++)
+      for (int j = 0; j < w.slices[s].count; j++) g_catalog.emplace(w.slices[s].items[j].id, w.slices[s].items[j]);
   for (const Wheel& w : kWheels)
     for (int s = 0; s < w.count; s++) {
       const Slice& sl = w.slices[s];
-      for (int j = 0; j < sl.count; j++) g_catalog.emplace(sl.items[j].id, sl.items[j]);
       if (!sl.count) {
         Item it{sl.id, sl.label, sl.icon, sl.tip};
         std::vector<config::Key> k;

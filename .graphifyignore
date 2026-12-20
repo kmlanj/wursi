@@ -1,4 +1,4 @@
-# Vendored Adobe AE SDK: keep Examples/Headers + Examples/Util (the API AEWheel calls), drop the rest
+# Vendored Adobe AE SDK: keep Examples/Headers + Examples/Util (the API Wursi calls), drop the rest
 /sdk/AfterEffectsSDK_25.6_61_win/
 /sdk/x/*/*.pdf
 /sdk/x/*/Examples/*.pdf

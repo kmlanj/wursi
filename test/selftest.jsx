@@ -1,5 +1,5 @@
-// AE Wheel self-test. Run in a fresh, EMPTY After Effects project:
-//   "G:\ae\Adobe After Effects 2024\Support Files\AfterFX.exe" -r G:\App\ae-wheel\test\selftest.jsx
+// Wursi self-test. Run in a fresh, EMPTY After Effects project:
+//   "G:\ae\Adobe After Effects 2024\Support Files\AfterFX.exe" -r G:\App\wursi\test\selftest.jsx
 // For each action: assert it changed something, run Edit > Undo once (command 16), assert the state is back.
 // That proves "one Ctrl+Z per action". Checks only read values, so they add no undo steps of their own.
 // Results go to test\selftest.log next to this file.
@@ -14,17 +14,17 @@
     var f = new File(here.fsName + "/selftest.log");
     f.encoding = "UTF-8";
     if (f.open("w")) { f.write(log.join("\n")); f.close(); }
-    alert("AE Wheel self-test: " + passed + " passed, " + failed + " failed\n" + f.fsName);
+    alert("Wursi self-test: " + passed + " passed, " + failed + " failed\n" + f.fsName);
   }
 
   if (app.project.file !== null) {
-    alert("Run the AE Wheel self-test in a new, unsaved project (it adds test comps).");
+    alert("Run the Wursi self-test in a new, unsaved project (it adds test comps).");
     return;
   }
-  $.global.AEWHEEL_TEST = true;
-  $.evalFile(File(here.parent.fsName + "/wheel.jsx"));
+  $.global.WURSI_TEST = true;
+  $.evalFile(File(here.parent.fsName + "/wursi.jsx"));
 
-  var C = app.project.items.addComp("AE Wheel test", 1920, 1080, 1, 10, 30);
+  var C = app.project.items.addComp("Wursi test", 1920, 1080, 1, 10, 30);
   C.openInViewer();
   C.time = 3;
 
@@ -35,7 +35,7 @@
     return r;
   }
   function header() {
-    for (var i = 1; i <= C.numLayers; i++) if (C.layer(i).comment.indexOf("AEWheel:group") === 0) return C.layer(i);
+    for (var i = 1; i <= C.numLayers; i++) if (C.layer(i).comment.indexOf("Wursi:group") === 0) return C.layer(i);
     return null;
   }
   function solid(comp, name, inP, outP) {
@@ -89,7 +89,7 @@
   }
   function step(id, check, arg) {
     var before = state();
-    try { AEWheel.run(id, arg); } catch (e) { ok(false, id + " threw: " + e.toString() + " at " + File(e.fileName).name + ":" + e.line); return; }
+    try { Wursi.run(id, arg); } catch (e) { ok(false, id + " threw: " + e.toString() + " at " + File(e.fileName).name + ":" + e.line); return; }
     ok(state() !== before, id + " changed nothing");
     try { if (check) check(); } catch (e2) { ok(false, id + " check threw: " + e2.toString() + " line " + e2.line); }
     app.executeCommand(16);  // Edit > Undo, once
@@ -209,7 +209,7 @@
 
     // unprecomp a moved + scaled precomp layer: inner layers must stay where they were on screen
     sel(["A", "B"]);
-    AEWheel.run("precomp");
+    Wursi.run("precomp");
     var PL = C.layer(1);
     PL.name = "PC";
     PL.transform.position.setValue([800, 500]);
@@ -254,7 +254,7 @@
       ok(H && H.label === prefLabel("null"), "header uses the null label");
     });
     sel(["G1", "G2"]);
-    AEWheel.run("group");
+    Wursi.run("group");
     header().transform.position.setValue([1060, 540]);
     ok(nearV(toComp(lay("G1"), [200, 100]), [1060, 540], 0.05), "moving the header moves the group");
     sel([header().name]);
@@ -263,12 +263,12 @@
     });
     lay("G1").shy = true;  // a member that was already shy must stay shy after fold + unfold
     sel([header().name]);
-    AEWheel.run("fold");
+    Wursi.run("fold");
     sel([header().name]);
-    AEWheel.run("fold");
+    Wursi.run("fold");
     ok(lay("G1").shy && !lay("G2").shy, "unfold restores each member's own shy flag");
     sel([header().name]);
-    AEWheel.run("select");  // selection isn't an undo step, so no undo check here
+    Wursi.run("select");  // selection isn't an undo step, so no undo check here
     ok(header().selected && lay("G1").selected && lay("G2").selected, "select picks the header and its layers");
     sel([header().name]);
     step("ungroup", function () {
@@ -319,6 +319,6 @@
   } catch (e) {
     ok(false, "test aborted: " + e.toString() + " at " + File(e.fileName).name + ":" + e.line);
   }
-  $.global.AEWHEEL_TEST = false;
+  $.global.WURSI_TEST = false;
   finish();
 })();

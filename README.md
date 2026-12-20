@@ -14,7 +14,7 @@ A radial menu for After Effects 2024+ (Windows). Hold **Shift+Space**, flick to 
 Needs Visual Studio 2022 (C++ build tools) and the [After Effects SDK](https://developer.adobe.com/after-effects/) unzipped into `sdk\`.
 
 ```
-build.cmd        :: builds AEWheel.aex and installs it (close After Effects first)
+build.cmd        :: builds Wursi.aex and installs it (close After Effects first)
 build.cmd demo   :: only overlay_demo.exe, which renders the wheel to a BMP (no SDK needed)
 ```
 
@@ -24,10 +24,10 @@ build.cmd demo   :: only overlay_demo.exe, which renders the wheel to a BMP (no 
 
 | Path | What |
 |---|---|
-| `native/AEWheel.cpp` | AEGP plugin: reads the selection, runs actions through `wheel.jsx` |
+| `native/Wursi.cpp` | AEGP plugin: reads the selection, runs actions through `wursi.jsx` |
 | `native/Overlay.cpp` | The wheel: hooks, layered window, Direct2D drawing, animation |
 | `native/Layout.h`, `native/Config.cpp` | Built-in wheels and the `layout.txt` reader |
-| `wheel.jsx` | Every action (ExtendScript), each one undo step |
+| `wursi.jsx` | Every action (ExtendScript), each one undo step |
 | `panel/` | Settings panel (CEP) |
-| `wheel.ini` | Hotkey, hold time, scale |
+| `wursi.ini` | Hotkey, hold time, scale |
 | `test/selftest.jsx` | Run it in After Effects (File > Scripts > Run Script File) |

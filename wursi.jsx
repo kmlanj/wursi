@@ -1,7 +1,7 @@
-// AE Wheel actions. AEWheel.aex loads this file with $.evalFile and calls AEWheel.run(id).
+// Wursi actions. Wursi.aex loads this file with $.evalFile and calls Wursi.run(id).
 // Every action runs inside exactly one undo group, so one Ctrl+Z reverts it.
 // ExtendScript is ES3: no Array.indexOf, no JSON, no String.trim.
-$.global.AEWheel = (function () {
+$.global.Wursi = (function () {
   var LABELS = {
     precomp: "Pre-comp", unprecomp: "Unprecomp", sequence: "Sequence Layers", frameseq: "Frame Sequence",
     truedupe: "True Dupe",
@@ -27,13 +27,13 @@ $.global.AEWheel = (function () {
   };
   var ANCHORS = { tl: [0, 0], tc: [0.5, 0], tr: [1, 0], ml: [0, 0.5], mc: [0.5, 0.5], mr: [1, 0.5],
                   bl: [0, 1], bc: [0.5, 1], br: [1, 1] };
-  var GROUP_TAG = "AEWheel:group", OPEN = "▾ ", SHUT = "▸ ";
+  var GROUP_TAG = "Wursi:group", OPEN = "▾ ", SHUT = "▸ ";
   // Preferences > Labels > Label Defaults, as stored in AE's prefs.
   var LABEL_KEYS = { solid: "Solid Label Index 2", adjust: "Adjustment Label Index 2", "null": "Null Label Index",
                      camera: "Camera Label Index 2" };
 
   // ---------- helpers ----------
-  function notice(msg) { writeLn("AE Wheel: " + msg); }  // Info panel, non-blocking
+  function notice(msg) { writeLn("Wursi: " + msg); }  // Info panel, non-blocking
 
   function activeComp() {
     var c = app.project.activeItem;
@@ -121,12 +121,12 @@ $.global.AEWheel = (function () {
   // `given` (tests) skips the prompt. Returns null when cancelled.
   function askNumber(key, message, fallback, given) {
     if (given !== undefined) return given;
-    var last = app.settings.haveSetting("AEWheel", key) ? app.settings.getSetting("AEWheel", key) : String(fallback);
-    var v = prompt(message, last, "AE Wheel");
+    var last = app.settings.haveSetting("Wursi", key) ? app.settings.getSetting("Wursi", key) : String(fallback);
+    var v = prompt(message, last, "Wursi");
     if (v === null) return null;
     v = parseFloat(v);
     if (isNaN(v)) return null;
-    app.settings.saveSetting("AEWheel", key, String(v));
+    app.settings.saveSetting("Wursi", key, String(v));
     return v;
   }
 
@@ -606,9 +606,9 @@ $.global.AEWheel = (function () {
   }
 
   // ---------- groups (a null header that parents its layers; its comment stores the membership) ----------
-  function isHeader(L) { return L.comment.indexOf(GROUP_TAG) === 0; }
+  function isHeader(L) { return L.comment.indexOf(GROUP_TAG) === 0 || L.comment.indexOf("AEWheel:group") === 0; }  // + groups made before the rename
 
-  // comment = "AEWheel:group|member ids|folded 0/1|id=shy;...|ids the group parented"
+  // comment = "Wursi:group|member ids|folded 0/1|id=shy;...|ids the group parented"
   function readGroup(H) {
     var p = H.comment.split("|");
     return { ids: p[1] ? p[1].split(",") : [], folded: p[2] === "1", shy: p[3] || "",
@@ -921,7 +921,7 @@ $.global.AEWheel = (function () {
     var ps = keyedProps(c, true);
     if (!ps.length) return notice("select a keyframe to copy its ease");
     var p = ps[0], k = p.selectedKeys[0];
-    $.global.AEWHEEL_EASE = { match: p.matchName, inE: pairs(p.keyInTemporalEase(k)), outE: pairs(p.keyOutTemporalEase(k)),
+    $.global.WURSI_EASE = { match: p.matchName, inE: pairs(p.keyInTemporalEase(k)), outE: pairs(p.keyOutTemporalEase(k)),
                               inT: p.keyInInterpolationType(k), outT: p.keyOutInterpolationType(k) };
     notice("copied the ease of " + p.name);
   }
@@ -929,7 +929,7 @@ $.global.AEWheel = (function () {
   // ponytail: speeds only carry over to the same kind of property (they're in its units); elsewhere the influences
   // paste with speed 0, a plain ease. Convert speed through the key's value change if that matters.
   function pasteEase(c) {
-    var src = $.global.AEWHEEL_EASE;
+    var src = $.global.WURSI_EASE;
     if (!src) return notice("copy an ease first");
     eachKey(c, function (p, k) {
       var keep = p.matchName === src.match;
@@ -1245,11 +1245,11 @@ $.global.AEWheel = (function () {
     var name = LABELS[id] || (id.indexOf("kease:") === 0 ? "Kease " + id.substr(id.lastIndexOf("/") + 1) : id.indexOf("curve:") === 0 ? "Ease" : null);
     if (!fn) return notice("unknown action " + id);
     if (!c && id !== "organize") return notice("open a composition first");
-    app.beginUndoGroup("Wheel: " + (name || id.replace("anchor_", "Anchor ").toUpperCase()));
+    app.beginUndoGroup("Wursi: " + (name || id.replace("anchor_", "Anchor ").toUpperCase()));
     try { fn(c, arg); }
     catch (e) {
-      if ($.global.AEWHEEL_TEST) throw e;
-      alert("AE Wheel – " + (name || id) + ":\n" + e.toString() + (e.line ? " (line " + e.line + ")" : ""));
+      if ($.global.WURSI_TEST) throw e;
+      alert("Wursi – " + (name || id) + ":\n" + e.toString() + (e.line ? " (line " + e.line + ")" : ""));
     } finally { app.endUndoGroup(); }
   }
 

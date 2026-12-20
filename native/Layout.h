@@ -1,6 +1,6 @@
 // The built-in wheels, one per selection context, and with them the catalogue of every tool (Config.cpp builds the
 // user's wheels from layout.txt, falling back to these). Slices run clockwise from the top. Item and slice ids are
-// the action ids in wheel.jsx (AEWheel.run(id)). A slice with no items is a direct action: releasing or clicking on
+// the action ids in wursi.jsx (Wursi.run(id)). A slice with no items is a direct action: releasing or clicking on
 // it fires it.
 #pragma once
 #include "icons.h"
@@ -13,7 +13,7 @@ struct Slice {
 };
 struct Wheel { const Slice* slices; int count; };
 
-// What is selected in AE (AEWheel.cpp works it out; the hub shows its name, e.g. "Text", "Null", "Mixed").
+// What is selected in AE (Wursi.cpp works it out; the hub shows its name, e.g. "Text", "Null", "Mixed").
 enum Ctx { CTX_NONE, CTX_LAYER, CTX_TEXT, CTX_SHAPE, CTX_SOLID, CTX_PRECOMP, CTX_CAMERA, CTX_KEYS, CTX_MASK, CTX_EFFECT,
            CTX_COUNT };
 // layout.txt's section names and the panel's names for them.

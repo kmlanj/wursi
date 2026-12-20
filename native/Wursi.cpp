@@ -1,6 +1,6 @@
-// AE Wheel AEGP: hold the hotkey -> radial wheel at the cursor -> release/click a tool -> AEWheel.run(id) in wheel.jsx.
+// Wursi AEGP: hold the hotkey -> radial wheel at the cursor -> release/click a tool -> Wursi.run(id) in wursi.jsx.
 // The wheel runs on its own thread (Overlay.cpp) so it opens instantly even while AE is busy; the chosen action is
-// handed to AE's idle hook, and all AE work happens in wheel.jsx (one undo group per action).
+// handed to AE's idle hook, and all AE work happens in wursi.jsx (one undo group per action).
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -28,17 +28,16 @@ AEGP_CollectionSuite2* g_coll = nullptr;
 
 HINSTANCE g_inst = nullptr;
 bool g_haveMain = false;
-std::wstring g_dir;     // folder holding AEWheel.aex, wheel.jsx, wheel.ini
-std::string g_jsx;      // wheel.jsx path, UTF-8, forward slashes, quote-escaped
-FILETIME g_jsxTime{};   // reload wheel.jsx when it changes (live edits without restarting AE)
+std::wstring g_dir;     // folder holding Wursi.aex, wursi.jsx, wursi.ini
+std::string g_jsx;      // wursi.jsx path, UTF-8, forward slashes, quote-escaped
+FILETIME g_jsxTime{};   // reload wursi.jsx when it changes (live edits without restarting AE)
 // Action id from the overlay thread, copied: its layout (and so the string) may be reloaded before AE gets to it.
 SRWLOCK g_pendingLock = SRWLOCK_INIT;
 std::string g_pending;
 std::atomic<bool> g_wantCtx{false};           // the wheel is opening: refresh the context on this idle
-DWORD g_ctxTick = 0;
 bool g_debug = false;
 
-// wheel.ini debug=1 -> %TEMP%\aewheel.log
+// wursi.ini debug=1 -> %TEMP%\wursi.log
 void Log(const char* fmt, ...) {
   if (!g_debug) return;
   char buf[1024];
@@ -48,7 +47,7 @@ void Log(const char* fmt, ...) {
   va_end(a);
   wchar_t path[MAX_PATH];
   GetTempPathW(MAX_PATH, path);
-  wcscat_s(path, L"aewheel.log");
+  wcscat_s(path, L"wursi.log");
   FILE* f = nullptr;
   if (_wfopen_s(&f, path, L"a") == 0 && f) {
     fprintf(f, "%lu %s\n", GetTickCount(), buf);
@@ -64,7 +63,7 @@ std::string Utf8(const std::wstring& w) {
 }
 
 overlay::Config LoadConfig() {
-  std::wstring ini = g_dir + L"wheel.ini";
+  std::wstring ini = g_dir + L"wursi.ini";
   overlay::Config c{VK_SPACE, false, false, false, 250, 0.7f};
   wchar_t buf[64];
   GetPrivateProfileStringW(L"wheel", L"hotkey", L"Shift+Space", buf, 64, ini.c_str());
@@ -129,7 +128,7 @@ std::wstring Count(unsigned n, const wchar_t* noun) {
   return std::to_wstring(n) + L" " + noun + (n == 1 ? L"" : L"s");
 }
 
-void UpdateContext() {
+void UpdateContext() {  // when the wheel opens: always answers, so the wheel knows AE replied
   int ctx = CTX_NONE;
   std::wstring name = L"No comp", detail = L"Open a composition";
   AEGP_ItemH item = nullptr;
@@ -162,10 +161,6 @@ void UpdateContext() {
     else if (layers) ctx = CTX_LAYER, name = L"Mixed", detail = Count(layers, L"layer");
     else name = L"Comp", detail = L"Nothing selected";
   }
-  static int lastCtx = -1;
-  static std::wstring lastName, lastDetail;
-  if (ctx == lastCtx && name == lastName && detail == lastDetail) return;
-  lastCtx = ctx, lastName = name, lastDetail = detail;
   overlay::SetContext(ctx, name.c_str(), detail.c_str());
   Log("context %d %S / %S", ctx, name.c_str(), detail.c_str());
 }
@@ -197,11 +192,11 @@ std::string JsString(const std::string& s) {
 
 void RunAction(const std::string& id) {
   WIN32_FILE_ATTRIBUTE_DATA fa{};
-  GetFileAttributesExW((g_dir + L"wheel.jsx").c_str(), GetFileExInfoStandard, &fa);
+  GetFileAttributesExW((g_dir + L"wursi.jsx").c_str(), GetFileExInfoStandard, &fa);
   bool changed = CompareFileTime(&fa.ftLastWriteTime, &g_jsxTime) != 0;
   g_jsxTime = fa.ftLastWriteTime;
   std::string load = "$.evalFile(File('" + g_jsx + "'));";
-  std::string js = (changed ? load : "if(typeof AEWheel=='undefined')" + load) + "AEWheel.run(" + JsString(id) + ");";
+  std::string js = (changed ? load : "if(typeof Wursi=='undefined')" + load) + "Wursi.run(" + JsString(id) + ");";
   AEGP_MemHandle res = nullptr, err = nullptr;
   g_util->AEGP_ExecuteScript(g_id, js.c_str(), FALSE, &res, &err);
   if (err) {
@@ -223,12 +218,9 @@ A_Err IdleHook(AEGP_GlobalRefcon, AEGP_IdleRefcon, A_long*) {
   std::string id;
   id.swap(g_pending);
   ReleaseSRWLockExclusive(&g_pendingLock);
-  if (!id.empty()) RunAction(id), g_wantCtx = true;  // the action changed the selection, likely
-  // Poll a few times a second so the wheel already knows the selection when it opens (a cheap AEGP walk, no script).
-  if (g_wantCtx.exchange(false) || GetTickCount() - g_ctxTick > 150) {
-    g_ctxTick = GetTickCount();
-    UpdateContext();
-  }
+  if (!id.empty()) RunAction(id);
+  // Only when the wheel opens: no work for AE the rest of the time (a big keyframe selection is a big collection).
+  if (g_wantCtx.exchange(false)) UpdateContext();
   return A_Err_NONE;
 }
 
@@ -269,7 +261,7 @@ extern "C" __declspec(dllexport) A_Err EntryPointFunc(SPBasicSuite* pica_basicP,
   GetModuleFileNameW(g_inst, path, MAX_PATH);
   g_dir = path;
   g_dir.erase(g_dir.find_last_of(L"\\/") + 1);
-  for (char c : Utf8(g_dir + L"wheel.jsx")) {
+  for (char c : Utf8(g_dir + L"wursi.jsx")) {
     if (c == '\\') c = '/';
     if (c == '\'') g_jsx += '\\';
     g_jsx += c;

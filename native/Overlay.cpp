@@ -37,6 +37,7 @@ const float R_SUB_IN = 240, R_SUB_OUT = 326, SUB_ANG = 19 * PI / 180, SUB_GAP = 
 const float GRID_DIST = 360, PANEL = 229, TILE = 61, GAP = 7;
 const float PILL_Y = R_BORDER + 30, PILL_H = 30, PILL_MAXW = 380;
 // Animation lengths, ms.
+const float T_ASK = 60;  // ms the wheel waits for AE to say what's selected before opening anyway
 const float T_OPEN = 150, T_HOVER = 90, T_SUB = 120, T_SUB_STAGGER = 16;
 // Flick filter: faster than this (logical px/ms) a newly crossed slice waits FLICK_DWELL ms before it lights.
 const float FLICK_SPEED = 1.0f, FLICK_DWELL = 70;
@@ -49,7 +50,6 @@ UINT32 C_ACTIVE = 0xFF00F0, C_RIM = 0x990090, C_HUBRING = 0xCF00C3, C_BUBLINE = 
 bool DARK_ON_ACTIVE = true;
 const float LOGO_BOX = 112;  // logical px the hub logo fits into (inside the hub ring)
 
-struct SvgEntry { const char* src; ComPtr<ID2D1SvgDocument> doc[2]; };
 
 // Geometry for the shown wheel, built once when it changes (not per frame): each slice at rest and hovered, and each
 // tool's outer-ring wedge with the dark band behind them.
@@ -88,16 +88,14 @@ struct State {
   std::vector<IconBmp> icons;
   ComPtr<ID2D1DeviceContext5> dc5;  // SVG icons; null -> icons skipped
   ComPtr<ID2D1SolidColorBrush> brush;
-  ComPtr<ID2D1Bitmap> logo;     // logo.png next to the plugin; null -> "AE Wheel" text
-  // The user's own hub picture (wheel.ini picture=), shown instead of the logo: one bitmap, or an animated GIF's frames.
+  ComPtr<ID2D1Bitmap> logo;     // logo.png next to the plugin; null -> "Wursi" text
+  // The user's own hub picture (wursi.ini picture=), shown instead of the logo: one bitmap, or an animated GIF's frames.
   std::vector<ComPtr<ID2D1Bitmap>> frames;
   std::vector<UINT> delays;  // ms each frame shows
   size_t frame = 0;
   DWORD frameTick = 0;
   std::wstring dir;            // plugin folder (or overlay_demo.exe's folder)
   ComPtr<IWICImagingFactory> wic;
-  SvgEntry svg[128];
-  int svgCount = 0;
   HDC memDC = nullptr;
   HBITMAP dib = nullptr;
   HGDIOBJ oldBmp = nullptr;
@@ -108,6 +106,9 @@ struct State {
   float minX = 0, minY = 0, maxX = 0, maxY = 0;  // logical bounds around the centre
   int slice = -1, item = -1;
   bool open = false;
+  bool asked = false;  // hotkey down, waiting for AE's answer (T_ASK at most) before opening
+  LONG askSeq = 0;
+  double askedAt = 0;
   // Selection context: AE's thread writes `shared` (under `lock`); the overlay copies it when opening.
   SRWLOCK lock = SRWLOCK_INIT;
   struct Ctx { int ctx = CTX_NONE; wchar_t name[32] = L"Nothing"; wchar_t detail[64] = L"Nothing selected"; LONG seq = 0; };
@@ -414,7 +415,7 @@ UINT32 AccentOf(IWICBitmap* bmp) {
 
 void LoadLogo() { S.logo = ToD2D(S.rt.Get(), DecodeImage(S.dir + L"logo.png", 512).Get()); }
 
-std::wstring IniPath() { return S.dir + L"wheel.ini"; }
+std::wstring IniPath() { return S.dir + L"wursi.ini"; }
 
 std::wstring IniGet(const wchar_t* key) {
   wchar_t v[MAX_PATH] = L"";
@@ -489,7 +490,7 @@ std::wstring PickImageFile(HWND owner) {
                     L"*.wdp;*.dng;*.cr2;*.cr3;*.nef;*.arw;*.raf;*.orf;*.rw2"},
       {L"All files", L"*.*"}};
   dlg->SetFileTypes(2, types);
-  dlg->SetTitle(L"AE Wheel – choose a photo for the middle of the wheel");
+  dlg->SetTitle(L"Wursi – choose a photo for the middle of the wheel");
   ComPtr<IShellItem> item;
   PWSTR path = nullptr;
   if (SUCCEEDED(dlg->Show(owner)) && SUCCEEDED(dlg->GetResult(&item)) &&
@@ -549,7 +550,7 @@ bool LoadSource(const std::wstring& path, float zoom, float nx, float ny) {
   ComPtr<ID2D1Bitmap> bmp = src ? ToD2D(E.rt.Get(), src.Get()) : nullptr;
   if (!bmp) {
     MessageBoxW(E.hwnd ? E.hwnd : S.aeMain.load(),
-                L"Windows can't read that picture. Try PNG, JPEG, WebP, HEIC, AVIF, GIF, BMP or TIFF.", L"AE Wheel",
+                L"Windows can't read that picture. Try PNG, JPEG, WebP, HEIC, AVIF, GIF, BMP or TIFF.", L"Wursi",
                 MB_ICONWARNING);
     return false;
   }
@@ -731,7 +732,7 @@ void SaveEditor() {
   if (FAILED(wic->CreateBitmapClipper(&clip)) || FAILED(clip->Initialize(E.src.Get(), &r)) ||
       FAILED(wic->CreateBitmapScaler(&sc)) || FAILED(sc->Initialize(clip.Get(), 512, 512, WICBitmapInterpolationModeFant)) ||
       !SavePng(sc.Get(), S.dir + L"picture.png")) {
-    MessageBoxW(S.aeMain.load(), L"Couldn't save the picture into the plugin folder.", L"AE Wheel", MB_ICONWARNING);
+    MessageBoxW(S.aeMain.load(), L"Couldn't save the picture into the plugin folder.", L"Wursi", MB_ICONWARNING);
     return;
   }
   wchar_t crop[96];
@@ -769,7 +770,7 @@ void OpenEditor() {
     wc.lpfnWndProc = EditorProc;
     wc.hInstance = S.inst;
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    wc.lpszClassName = L"AEWheelPictureEditor";
+    wc.lpszClassName = L"WursiPictureEditor";
     registered = RegisterClassExW(&wc) != 0;
   }
   POINT cur;
@@ -785,7 +786,7 @@ void OpenEditor() {
   GetMonitorInfoW(mon, &mi);
   int ww = rc.right - rc.left, wh = rc.bottom - rc.top;
   int x = (mi.rcWork.left + mi.rcWork.right - ww) / 2, y = (mi.rcWork.top + mi.rcWork.bottom - wh) / 2;
-  E.hwnd = CreateWindowExW(0, L"AEWheelPictureEditor", L"AE Wheel – wheel picture", style, x, y, ww, wh,
+  E.hwnd = CreateWindowExW(0, L"WursiPictureEditor", L"Wursi – wheel picture", style, x, y, ww, wh,
                            S.aeMain.load(), nullptr, S.inst, nullptr);
   if (!E.hwnd) return;
   BOOL dark = TRUE;
@@ -868,10 +869,10 @@ bool Init(HINSTANCE inst) {
   wc.lpfnWndProc = WndProc;
   wc.hInstance = inst;
   wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-  wc.lpszClassName = L"AEWheelOverlay";
+  wc.lpszClassName = L"WursiOverlay";
   RegisterClassExW(&wc);
   S.hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                           wc.lpszClassName, L"AE Wheel", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr,
+                           wc.lpszClassName, L"Wursi", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr,
                            inst, nullptr);
   return S.hwnd != nullptr;
 }
@@ -890,50 +891,58 @@ bool Resize(int w, int h) {
   return SUCCEEDED(S.rt->BindDC(S.memDC, &rc));
 }
 
-ID2D1SvgDocument* Svg(const char* src, bool dark) {
-  if (!S.dc5) return nullptr;
-  SvgEntry* e = nullptr;
-  for (int i = 0; i < S.svgCount; i++)
-    if (S.svg[i].src == src) e = &S.svg[i];
-  if (!e) {
-    if (S.svgCount == 64) return nullptr;
-    e = &S.svg[S.svgCount++];
-    e->src = src;
-  }
-  if (!e->doc[dark]) {
-    std::string s(src);
-    const char* color = dark ? "#0A0A0A" : "#ECECF1";
-    for (size_t p; (p = s.find("currentColor")) != std::string::npos;) s.replace(p, 12, color);
-    ComPtr<IStream> st;
-    st.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(s.data()), (UINT)s.size()));
-    if (st) S.dc5->CreateSvgDocument(st.Get(), SizeF(24, 24), &e->doc[dark]);
-  }
-  return e->doc[dark].Get();
+ComPtr<ID2D1SvgDocument> Svg(const char* src, bool dark) {
+  ComPtr<ID2D1SvgDocument> doc;
+  if (!S.dc5 || !src) return doc;
+  std::string s(src);
+  const char* color = dark ? "#0A0A0A" : "#ECECF1";
+  for (size_t p; (p = s.find("currentColor")) != std::string::npos;) s.replace(p, 12, color);
+  ComPtr<IStream> st;
+  st.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(s.data()), (UINT)s.size()));
+  if (st) S.dc5->CreateSvgDocument(st.Get(), SizeF(24, 24), &doc);
+  return doc;
 }
 
 // An icon `size` logical px wide centred on (x,y): the SVG rasterised once at its on-screen pixel size, then a
 // bitmap copy each frame (rasterising SVG paths is the costly part of a software draw).
-void Icon(const char* src, float x, float y, float size, bool dark) {
-  int px = (int)lroundf(size * S.k);
-  ID2D1Bitmap* bmp = nullptr;
+ID2D1Bitmap* IconBitmap(const char* src, int px, bool dark) {
+  if (!src || px < 1) return nullptr;
   for (auto& e : S.icons)
-    if (e.src == src && e.dark == dark && e.px == px) bmp = e.bmp.Get();
-  if (!bmp) {
-    ID2D1SvgDocument* doc = Svg(src, dark);
-    ComPtr<ID2D1BitmapRenderTarget> brt;
-    ComPtr<ID2D1DeviceContext5> dc;
-    ComPtr<ID2D1Bitmap> b;
-    if (!doc || px < 1 || FAILED(S.rt->CreateCompatibleRenderTarget(SizeF((float)px, (float)px), &brt)) ||
-        FAILED(brt.As(&dc)))
-      return;
-    dc->BeginDraw();
-    dc->Clear(ColorF(0, 0));
-    dc->SetTransform(Matrix3x2F::Scale(px / 24.f, px / 24.f));
-    dc->DrawSvgDocument(doc);
-    if (FAILED(dc->EndDraw()) || FAILED(brt->GetBitmap(&b))) return;
-    S.icons.push_back({src, dark, px, b});
-    bmp = b.Get();
-  }
+    if (e.src == src && e.dark == dark && e.px == px) return e.bmp.Get();
+  ComPtr<ID2D1SvgDocument> doc = Svg(src, dark);
+  ComPtr<ID2D1BitmapRenderTarget> brt;
+  ComPtr<ID2D1DeviceContext5> dc;
+  ComPtr<ID2D1Bitmap> b;
+  if (!doc || FAILED(S.rt->CreateCompatibleRenderTarget(SizeF((float)px, (float)px), &brt)) || FAILED(brt.As(&dc)))
+    return nullptr;
+  dc->BeginDraw();
+  dc->Clear(ColorF(0, 0));
+  dc->SetTransform(Matrix3x2F::Scale(px / 24.f, px / 24.f));
+  dc->DrawSvgDocument(doc.Get());
+  if (FAILED(dc->EndDraw()) || FAILED(brt->GetBitmap(&b))) return nullptr;
+  S.icons.push_back({src, dark, px, b});
+  return b.Get();
+}
+
+// Rasterise one not-yet-cached tool icon of the open wheel; called while nothing moves, so the first unfold of a
+// ring doesn't stall on SVG work. True if it did one (more may be left).
+bool WarmIcon() {
+  int px = (int)lroundf(20 * S.k);
+  for (int s = 0; s < S.wheel->count; s++)
+    for (int j = 0; j < S.wheel->slices[s].count; j++)
+      for (bool dark : {false, DARK_ON_ACTIVE}) {
+        const char* src = S.wheel->slices[s].items[j].icon;
+        if (!src) continue;
+        bool have = false;
+        for (auto& e : S.icons) have |= e.src == src && e.dark == dark && e.px == px;
+        if (!have) return IconBitmap(src, px, dark), true;
+      }
+  return false;
+}
+
+void Icon(const char* src, float x, float y, float size, bool dark) {
+  ID2D1Bitmap* bmp = IconBitmap(src, (int)lroundf(size * S.k), dark);
+  if (!bmp) return;
   S.cur->DrawBitmap(bmp, RectF(x - size / 2, y - size / 2, x + size / 2, y + size / 2), 1,
                     D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
 }
@@ -1450,8 +1459,6 @@ bool Open(POINT cur) {
   S.pos = {x - ox, y - oy};
 
   if (config::Load(S.dir)) {  // layout.txt changed: wheels, bounds and cached icons are new
-    S.svgCount = 0;
-    for (SvgEntry& e : S.svg) e = SvgEntry();
     S.icons.clear();
     ComputeBounds();
     if (!Resize((int)ceilf((S.maxX - S.minX) * S.k) + 2, (int)ceilf((S.maxY - S.minY) * S.k) + 2)) return false;
@@ -1541,9 +1548,23 @@ void Click(POINT p) {
 }
 
 void Tick() {
-  if (S.wantOpen) {
+  if (S.wantOpen) {  // ask AE what's selected, and open once it answers (it does on its next idle)
     S.wantOpen = false;
-    if (S.wantContext) S.wantContext();  // AE refreshes it on its next idle; a late answer swaps the wheel below
+    if (!S.open && !S.asked) {
+      AcquireSRWLockShared(&S.lock);
+      S.askSeq = S.shared.seq;
+      ReleaseSRWLockShared(&S.lock);
+      S.asked = true, S.askedAt = Now();
+      if (S.wantContext) S.wantContext();
+    }
+  }
+  if (S.asked) {
+    AcquireSRWLockShared(&S.lock);
+    bool answered = S.shared.seq != S.askSeq;
+    ReleaseSRWLockShared(&S.lock);
+    // AE busy (rendering, a dialog): open with the last selection; a late answer swaps the wheel below.
+    if (!answered && Now() - S.askedAt < T_ASK) return;
+    S.asked = false;
     GetCursorPos(&S.cursor);
     bool ok = Open(S.cursor);
     if (S.log) S.log("open at %ld,%ld ctx %d -> %s", S.cursor.x, S.cursor.y, S.ctx.ctx, ok ? "ok" : "FAILED");
@@ -1596,6 +1617,7 @@ void Tick() {
   bool moving = Animate();
   if (moving || redraw || S.animating) Present();  // S.animating: one more frame so the last lands on target
   else if (gif) PresentHubFrame();
+  else if (!S.animating) WarmIcon();  // idle tick: get the next ring's icons ready
   S.animating = moving;
 }
 
@@ -1604,7 +1626,7 @@ DWORD WINAPI ThreadMain(void*) {
   S.kbHook = SetWindowsHookExW(WH_KEYBOARD_LL, KeyHook, S.inst, 0);
   if (S.log) S.log("keyboard hook %s", S.kbHook ? "on" : "FAILED");
   while (!S.quit) {
-    MsgWaitForMultipleObjects(0, nullptr, FALSE, S.open ? 8 : 100, QS_ALLINPUT);
+    MsgWaitForMultipleObjects(0, nullptr, FALSE, S.asked ? 4 : S.open ? 8 : 100, QS_ALLINPUT);
     MSG m;
     while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
     Tick();
@@ -1659,7 +1681,7 @@ void Stop() {
 // overlay_demo.exe out.bmp DX DY [SCALE [FRAME]] -> render with the pointer at centre+(DX,DY) logical px over the
 //   reference background at SCALE (default 1), save as BMP, print the draw time, exit. With FRAME: draw the wheel at
 //   GIF frame 0, then repaint only the hub at frame FRAME (the animation path) 50 times.
-//   Env AEWHEEL_CTX = context number (Layout.h Ctx), AEWHEEL_T = ms since opening/hovering (default: settled).
+//   Env WURSI_CTX = context number (Layout.h Ctx), WURSI_T = ms since opening/hovering (default: settled).
 #include <cstdio>
 #include <cstdlib>
 int main(int argc, char** argv) {
@@ -1681,12 +1703,12 @@ int main(int argc, char** argv) {
     char v[32];
     return GetEnvironmentVariableA(k, v, 32) ? atof(v) : def;
   };
-  int ctx = (int)env("AEWHEEL_CTX", CTX_TEXT);
+  int ctx = (int)env("WURSI_CTX", CTX_TEXT);
   overlay::SetContext(ctx, names[ctx % CTX_COUNT], L"2 text layers");
   PullContext();
   SetWheel(S.ctx.ctx);
   Hover((float)atof(argv[2]), (float)atof(argv[3]));
-  double t = env("AEWHEEL_T", 10000);
+  double t = env("WURSI_T", 10000);
   S.openAt = S.subAt = Now() - t;
   for (int i = 0; i < S.wheel->count; i++) S.level[i] = i == S.slice ? std::min(1.f, (float)t / T_HOVER) : 0.f;
   bool hubOnly = argc > 5 && !S.frames.empty();

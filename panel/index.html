@@ -88,7 +88,7 @@
 </dialog>
 
 <script>
-// AE Wheel settings: edits layout.txt next to the plugin (Support Files\Plug-ins\AEWheel). The wheel re-reads it the
+// Wursi settings: edits layout.txt next to the plugin (Support Files\Plug-ins\Wursi). The wheel re-reads it the
 // next time it opens. catalog.txt (every tool, written by the plugin) and layout.default.txt (the built-in wheels)
 // come from the plugin too; Kease presets are read straight from Kease's own folder.
 const fs = require('fs'), path = require('path');
@@ -505,9 +505,9 @@ $('ceOk').addEventListener('click', () => {
   changed();
 });
 
-// ---------- start: the plugin folder is <AE>\Support Files\Plug-ins\AEWheel ----------
+// ---------- start: the plugin folder is <AE>\Support Files\Plug-ins\Wursi ----------
 window.__adobe_cep__.evalScript('Folder.appPackage.fsName', r => {
-  dir = path.join(r, 'Plug-ins', 'AEWheel');
+  dir = path.join(r, 'Plug-ins', 'Wursi');
   load();
 });
 </script>

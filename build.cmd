@@ -1,5 +1,5 @@
 @echo off
-rem Builds overlay_demo.exe and AEWheel.aex, then installs into After Effects' Plug-ins\AEWheel.
+rem Builds overlay_demo.exe and Wursi.aex, then installs into After Effects' Plug-ins\Wursi.
 rem   build.cmd demo  -> only the standalone overlay demo (no AE SDK needed)
 setlocal
 set "ROOT=%~dp0"
@@ -24,22 +24,22 @@ for /r "%ROOT%sdk" %%f in (PiPLtool.exe) do if exist "%%f" set "PIPL=%%f"
 if not defined SDKH (echo AE SDK not found: unzip it into %ROOT%sdk & exit /b 1)
 if not defined PIPL (echo PiPLtool.exe not found under %ROOT%sdk & exit /b 1)
 
-cl %CFLAGS% /c /I "%SDKH%." /I "%SDKH%SP" /Foobj\ native\AEWheel.cpp native\Overlay.cpp native\Config.cpp || exit /b 1
-cl /nologo /I "%SDKH%." /EP /Tc native\AEWheelPiPL.r > obj\AEWheelPiPL.rr || exit /b 1
-"%PIPL%" obj\AEWheelPiPL.rr obj\AEWheelPiPL.rrc || exit /b 1
-cl /nologo /D "MSWindows" /EP /Tc obj\AEWheelPiPL.rrc > obj\AEWheelPiPL.rc || exit /b 1
-rc /nologo /fo obj\AEWheelPiPL.res obj\AEWheelPiPL.rc || exit /b 1
-link /nologo /DLL /OUT:AEWheel.aex obj\AEWheel.obj obj\Overlay.obj obj\Config.obj obj\AEWheelPiPL.res %LIBS% || exit /b 1
+cl %CFLAGS% /c /I "%SDKH%." /I "%SDKH%SP" /Foobj\ native\Wursi.cpp native\Overlay.cpp native\Config.cpp || exit /b 1
+cl /nologo /I "%SDKH%." /EP /Tc native\WursiPiPL.r > obj\WursiPiPL.rr || exit /b 1
+"%PIPL%" obj\WursiPiPL.rr obj\WursiPiPL.rrc || exit /b 1
+cl /nologo /D "MSWindows" /EP /Tc obj\WursiPiPL.rrc > obj\WursiPiPL.rc || exit /b 1
+rc /nologo /fo obj\WursiPiPL.res obj\WursiPiPL.rc || exit /b 1
+link /nologo /DLL /OUT:Wursi.aex obj\Wursi.obj obj\Overlay.obj obj\Config.obj obj\WursiPiPL.res %LIBS% || exit /b 1
 
-if not exist "%AE_PLUGINS%\AEWheel" mkdir "%AE_PLUGINS%\AEWheel"
-copy /y wheel.jsx "%AE_PLUGINS%\AEWheel\" >nul
-copy /y logo.png "%AE_PLUGINS%\AEWheel\" >nul
-if not exist "%AE_PLUGINS%\AEWheel\wheel.ini" copy wheel.ini "%AE_PLUGINS%\AEWheel\" >nul
-rem The settings panel (Window > Extensions > AE Wheel): linked, not copied, so edits show on reopen.
-if not exist "%APPDATA%\Adobe\CEP\extensions\com.aewheel.settings" mklink /J "%APPDATA%\Adobe\CEP\extensions\com.aewheel.settings" "%ROOT%panel" >nul
+if not exist "%AE_PLUGINS%\Wursi" mkdir "%AE_PLUGINS%\Wursi"
+copy /y wursi.jsx "%AE_PLUGINS%\Wursi\" >nul
+copy /y logo.png "%AE_PLUGINS%\Wursi\" >nul
+if not exist "%AE_PLUGINS%\Wursi\wursi.ini" copy wursi.ini "%AE_PLUGINS%\Wursi\" >nul
+rem The settings panel (Window > Extensions > Wursi): linked, not copied, so edits show on reopen.
+if not exist "%APPDATA%\Adobe\CEP\extensions\com.wursi.settings" mklink /J "%APPDATA%\Adobe\CEP\extensions\com.wursi.settings" "%ROOT%panel" >nul
 tasklist /fi "imagename eq AfterFX.exe" | "%SystemRoot%\System32\find.exe" /i "AfterFX.exe" >nul && (
-  echo Built AEWheel.aex. After Effects is running: close it and run build.cmd again to install the plugin.
+  echo Built Wursi.aex. After Effects is running: close it and run build.cmd again to install the plugin.
   exit /b 0
 )
-copy /y AEWheel.aex "%AE_PLUGINS%\AEWheel\" >nul || exit /b 1
-echo Installed to %AE_PLUGINS%\AEWheel - start After Effects and hold Shift+Space.
+copy /y Wursi.aex "%AE_PLUGINS%\Wursi\" >nul || exit /b 1
+echo Installed to %AE_PLUGINS%\Wursi - start After Effects and hold Shift+Space.

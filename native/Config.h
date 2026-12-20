@@ -1,4 +1,4 @@
-// The wheels as the user arranged them: layout.txt next to the plugin (written by the AE Wheel settings panel, or by
+// The wheels as the user arranged them: layout.txt next to the plugin (written by the Wursi settings panel, or by
 // hand), else the built-in layout from Layout.h. Also writes catalog.txt (every tool, for the panel) and
 // layout.default.txt (the built-in layout in the same format) so the panel can offer and restore them.
 #pragma once
