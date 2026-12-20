@@ -1704,7 +1704,9 @@ int main(int argc, char** argv) {
     return GetEnvironmentVariableA(k, v, 32) ? atof(v) : def;
   };
   int ctx = (int)env("WURSI_CTX", CTX_TEXT);
-  overlay::SetContext(ctx, names[ctx % CTX_COUNT], L"2 text layers");
+  static const wchar_t* details[CTX_COUNT] = {L"Nothing selected", L"2 layers", L"2 text layers", L"1 shape layer",
+                                               L"1 solid", L"1 precomp", L"1 camera", L"4 keyframes", L"2 masks", L"1 effect"};
+  overlay::SetContext(ctx, names[ctx % CTX_COUNT], details[ctx % CTX_COUNT]);
   PullContext();
   SetWheel(S.ctx.ctx);
   Hover((float)atof(argv[2]), (float)atof(argv[3]));

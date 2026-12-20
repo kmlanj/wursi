@@ -255,7 +255,7 @@ function addOptions() {
   const tools = Object.keys(catalog).filter(id => !id.startsWith('curve:')).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
   const eases = Object.keys(catalog).filter(id => id.startsWith('curve:'));
   let h = '<option value="">+ Tool…</option><option value="new-curve">New ease curve…</option><optgroup label="Tools">' +
-    tools.map(id => `<option value="${esc(id)}">${esc(nameOf(id))}</option>`).join('') +
+    tools.map(id => `<option value="${esc(id)}">${esc(nameOf(id))}${catalog[id].label && catalog[id].tip ? ' · ' + esc(catalog[id].tip) : ''}</option>`).join('') +
     '</optgroup><optgroup label="Eases">' + eases.map(id => `<option value="${esc(id)}">${esc(nameOf(id))}</option>`).join('') + '</optgroup>';
   for (const f of keaseFolders)
     h += `<optgroup label="Kease: ${esc(f.folder)}">` +

@@ -1,4 +1,4 @@
-// Wursi actions. Wursi.aex loads this file with $.evalFile and calls Wursi.run(id).
+﻿// Wursi actions. Wursi.aex loads this file with $.evalFile and calls Wursi.run(id).
 // Every action runs inside exactly one undo group, so one Ctrl+Z reverts it.
 // ExtendScript is ES3: no Array.indexOf, no JSON, no String.trim.
 $.global.Wursi = (function () {
@@ -866,29 +866,46 @@ $.global.Wursi = (function () {
     return out;
   }
 
+  // A value clamped to what the property takes (an anticipation dips below 0, Opacity can't).
+  function clampTo(p, v) {
+    if (!p.hasMin && !p.hasMax) return v;
+    function c(x) { return Math.min(p.hasMax ? p.maxValue : x, Math.max(p.hasMin ? p.minValue : x, x)); }
+    if (typeof v === "number") return c(v);
+    for (var i = 0; i < v.length; i++) v[i] = c(v[i]);
+    return v;
+  }
+
+  // dims eases for one side of a key: speed is a share of each dimension's change per unit time.
+  function easeOf(dims, change, dt, inf, speed, spatial) {
+    var out = [];
+    for (var d = 0; d < dims; d++) {
+      var s = speed * change[d] / dt;
+      out.push(new KeyframeEase(spatial ? Math.abs(s) : s, Math.max(0.1, Math.min(100, inf))));
+    }
+    return out;
+  }
+
   // ponytail: in-between keys on a spatial property get AE's default spatial tangents (fine for straight moves; a
   // curved motion path may bend differently). Values that aren't numbers (paths, text) get the eases only.
+  // (No nested function here: ExtendScript closures over this function's vars gave NaN on Position.)
   function easeSegment(p, a, keys) {
     var t0 = p.keyTime(a), t1 = p.keyTime(a + 1), v0 = p.keyValue(a), v1 = p.keyValue(a + 1), dt = t1 - t0, n = keys.length;
     var numeric = typeof v0 === "number" || (v0 instanceof Array && typeof v0[0] === "number");
-    if (numeric) for (var i = 1; i < n - 1; i++) p.setValueAtTime(t0 + keys[i].t * dt, lerp(v0, v1, keys[i].v));
-    var last = numeric ? a + n - 1 : a + 1, dist = 0;
-    if (numeric && p.isSpatial) { for (i = 0; i < v0.length; i++) dist += (v1[i] - v0[i]) * (v1[i] - v0[i]); dist = Math.sqrt(dist); }
-    function ease(template, inf, speed) {  // per dimension: speed is a share of the whole change per unit time
-      var out = [];
-      for (var d = 0; d < template.length; d++) {
-        var change = !numeric ? 0 : p.isSpatial ? dist : typeof v0 === "number" ? v1 - v0 : v1[d] - v0[d];
-        out.push(new KeyframeEase(p.isSpatial ? Math.abs(speed * change / dt) : speed * change / dt,
-                                  Math.max(0.1, Math.min(100, inf))));
-      }
-      return out;
-    }
-    for (var k = a; k <= last; k++) {
+    var i, k, dims = p.keyInTemporalEase(a).length, change = [];
+    if (p.isSpatial && numeric) {
+      var dist = 0;
+      for (i = 0; i < v0.length; i++) dist += (v1[i] - v0[i]) * (v1[i] - v0[i]);
+      change.push(Math.sqrt(dist));
+    } else for (i = 0; i < dims; i++) change.push(!numeric ? 0 : typeof v0 === "number" ? v1 - v0 : v1[i] - v0[i]);
+    if (numeric) for (i = 1; i < n - 1; i++) p.setValueAtTime(t0 + keys[i].t * dt, clampTo(p, lerp(v0, v1, keys[i].v)));
+    var last = numeric ? a + n - 1 : a + 1;
+    for (k = a; k <= last; k++) {
       var K = keys[k === last ? n - 1 : k - a], first = k === a, end = k === last;
-      var inE = first ? p.keyInTemporalEase(k) : ease(p.keyInTemporalEase(k), K.inInf, K.inSpeed);
-      var outE = end ? p.keyOutTemporalEase(k) : ease(p.keyOutTemporalEase(k), K.outInf, K.outSpeed);
-      try { p.setTemporalEaseAtKey(k, inE, outE); } catch (e) {}
+      // Type first: switching a key to bezier afterwards would reset the eases just set.
       p.setInterpolationTypeAtKey(k, first ? p.keyInInterpolationType(k) : K.inT, end ? p.keyOutInterpolationType(k) : K.outT);
+      var inE = first ? p.keyInTemporalEase(k) : easeOf(dims, change, dt, K.inInf, K.inSpeed, p.isSpatial);
+      var outE = end ? p.keyOutTemporalEase(k) : easeOf(dims, change, dt, K.outInf, K.outSpeed, p.isSpatial);
+      p.setTemporalEaseAtKey(k, inE, outE);
     }
   }
 
