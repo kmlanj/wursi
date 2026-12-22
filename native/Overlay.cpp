@@ -30,32 +30,36 @@ using namespace D2D1;
 namespace {
 // Logical px (scaled by monitor DPI x ini scale).
 const float PI = 3.14159265f;
-const float R_BORDER = 231, R_RIM = 217, RIM_W = 4.5f, R_OUT = 214.5f, R_IN = 91, R_ACTIVE = 225.5f;
-const float R_HUB = 78, R_HUBRING = 79, HUBRING_W = 2.5f, SEP_W = 9, R_CONTENT = 153;
-// Outer ring: a slice's tools unfold just outside it, one wedge per tool, SUB_ANG wide, centred on the slice.
-const float R_SUB_IN = 240, R_SUB_OUT = 326, SUB_ANG = 19 * PI / 180, SUB_GAP = 4;
-const float GRID_DIST = 360, PANEL = 229, TILE = 61, GAP = 7;
-const float PILL_Y = R_BORDER + 30, PILL_H = 30, PILL_MAXW = 380;
-// Animation lengths, ms.
+const float R_BORDER = 224, R_OUT = 214, R_IN = 94, SLICE_LIFT = 5.5f;
+const float R_HUB = 76, R_HUBRING = 78.5f, HUBRING_W = 1.4f, SEP_W = 7.0f, R_CONTENT = 154;
+const float SLICE_CR = 11.0f, SUB_CR = 9.0f;
+// Outer ring: a slice's tools unfold just outside it, one rounded petal per tool, SUB_ANG wide, centred on the slice.
+const float R_SUB_IN = 232, R_SUB_OUT = 316, SUB_ANG = 19 * PI / 180, SUB_GAP = 6.5f, SUB_LIFT = 3.5f;
+const float GRID_DIST = 352, PANEL = 226, TILE = 60, GAP = 7;
+const float PILL_Y = R_BORDER + 32, PILL_H = 32, PILL_MAXW = 380;
+// Animation lengths, ms (divided by wursi.ini animSpeed; 0 = instant).
 const float T_ASK = 60;  // ms the wheel waits for AE to say what's selected before opening anyway
-const float T_OPEN = 150, T_HOVER = 90, T_SUB = 120, T_SUB_STAGGER = 16;
+const float T_HUB_IN = 175, T_SLICE_IN = 215, T_OPEN_STAGGER_MAX = 24, T_OPEN_SPREAD = 150;
+const float T_HOVER = 115, T_SUB = 165, T_SUB_STAGGER = 22;
 // Flick filter: faster than this (logical px/ms) a newly crossed slice waits FLICK_DWELL ms before it lights.
 const float FLICK_SPEED = 1.0f, FLICK_DWELL = 70;
 
-const UINT32 C_BORDER = 0x0F0F12, C_HUB = 0x131317, C_TEXT = 0xECECF1, C_BUB = 0x212127;
-UINT32 C_SLICE = 0x24211F, C_SUB = 0x2C2826;  // warmed a touch toward the accent by SetAccent()
-// Accent (default: the logo's magenta) and its shades; SetAccent() derives them from the hub picture.
-UINT32 C_ACTIVE = 0xFF00F0, C_RIM = 0x990090, C_HUBRING = 0xCF00C3, C_BUBLINE = 0xA4009A, C_PANEL = 0x181218,
-       C_PANELLINE = 0x7A0073, C_DARK = 0x0A0A0A;  // C_DARK = text on the accent (dark or white)
+const UINT32 C_HUB = 0x0A0A0E, C_TEXT = 0xEFEFF5, C_MUTED = 0xAAAAB8;
+UINT32 C_SLICE_TOP = 0x16161C, C_SLICE_BOT = 0x0C0C10, C_SUB_TOP = 0x191920, C_SUB_BOT = 0x0E0E13;
+// Accent (default: the logo's magenta) and its glass shades; SetAccent() derives them from the hub picture.
+UINT32 C_ACTIVE = 0xFF00F0, C_ACTIVE_BRIGHT = 0xFF54F6, C_ACTIVE_TOP = 0x9F119B, C_ACTIVE_BOT = 0x5E115F;
+UINT32 C_HUBRING = 0xFF5CF6, C_PANEL = 0x0E0E13, C_PANELLINE = 0x992694, C_DARK = 0x0A0A0A;
 bool DARK_ON_ACTIVE = true;
-const float LOGO_BOX = 112;  // logical px the hub logo fits into (inside the hub ring)
+const float LOGO_BOX = 108;  // logical px the hub logo fits into (inside the hub ring)
 
 
-// Geometry for the shown wheel, built once when it changes (not per frame): each slice at rest and hovered, and each
-// tool's outer-ring wedge with the dark band behind them.
+// Geometry & cached text layouts for the shown wheel, built once when it changes (zero per-frame text shaping).
 struct SliceGeo {
-  ComPtr<ID2D1PathGeometry> rest, active, rim, band;
+  ComPtr<ID2D1PathGeometry> wedge;
+  ComPtr<IDWriteTextLayout> label;
+  float labelHalf = 0;
   std::vector<ComPtr<ID2D1PathGeometry>> sub;
+  std::vector<ComPtr<IDWriteTextLayout>> subLabel;
 };
 
 struct State {
@@ -69,11 +73,16 @@ struct State {
   std::atomic<HWND> aeMain{nullptr};
   // Low-level hooks run on this thread while it pumps messages; they only set these flags for Tick().
   HHOOK kbHook = nullptr, mouseHook = nullptr;  // mouse hook only while the wheel is open
-  bool down = false;                            // a hotkey press the wheel owns (its key events are swallowed)
+  bool down = false, closeDown = false;         // a hotkey press the wheel owns (its key events are swallowed)
   DWORD downTick = 0;
-  bool wantOpen = false, wantRelease = false, wantClose = false, wantClick = false, wantRight = false;
-  POINT cursor{}, clickPt{}, rightPt{};
-  bool rightCtrl = false;  // Ctrl held at the right-click
+  bool wantOpen = false, wantRelease = false, wantClose = false, wantClick = false;
+  POINT cursor{}, clickPt{};
+  // Hot-reloaded animation & ini state (from wursi.ini on Open(), zero restart needed).
+  float animSpeed = 1.0f;   // 0 = instant/off, 0.5 = slow, 1.0 = default, 2.0 = snappy
+  float animBounce = 1.55f; // 0 = smooth no overshoot, 1.55 = default subtle bounce, 2.6 = bouncy
+  bool animStagger = true;  // true = clockwise cascade, false = simultaneous
+  FILETIME iniTime{}, picTime{};
+  bool iniLoaded = false;
   ComPtr<ID2D1Factory> d2d;
   ComPtr<IDWriteFactory> dw;
   ComPtr<IDWriteTextFormat> fSlice, fHub, fBub, fPill;
@@ -102,6 +111,7 @@ struct State {
   void* bits = nullptr;
   int w = 0, h = 0;
   POINT pos{};                  // window top-left, screen px
+  RECT work{};                  // current monitor work area, screen px (for edge clamping)
   float k = 1, cx = 0, cy = 0;  // scale, wheel centre in window px
   float minX = 0, minY = 0, maxX = 0, maxY = 0;  // logical bounds around the centre
   int slice = -1, item = -1;
@@ -116,12 +126,15 @@ struct State {
   overlay::WantContextFn wantContext = nullptr;
   const Wheel* wheel = &kWheels[CTX_NONE];  // the shown one: config::WheelFor(context)
   std::vector<SliceGeo> geo;
-  ComPtr<ID2D1LinearGradientBrush> rimBrush;  // accent at the top fading down, like a lit rim
-  ComPtr<ID2D1Layer> layer;                    // fades the unfolding tools in
+  // Reusable glass material brushes & round stroke style (built once per accent/wheel, zero per-frame allocations).
+  ComPtr<ID2D1LinearGradientBrush> restFillBrush, subFillBrush, activeFillBrush, bevelBrush;
+  ComPtr<ID2D1RadialGradientBrush> hubVigBrush, wheelShadowBrush, hubShadowBrush;
+  ComPtr<ID2D1StrokeStyle> roundCap;
   bool browsed = false;                        // a slice was hovered since opening: don't swap wheels under the pointer
   // Animation clocks (ms, Now()): opening, and when the current slice's tools started unfolding.
   double openAt = 0, subAt = 0, itemAt = 0, lastAnim = 0;  // itemAt: when the hovered tool changed
   std::vector<float> level;  // per slice: 0 rest .. 1 hovered, eased toward the target each frame
+  float ptrAngle = -PI / 2, ptrAlpha = 0;  // hub directional indicator arc tracking the hovered slice
   // Flick filter: a fast pointer that crosses a slice it isn't aiming for doesn't light it. A new slice is taken once
   // the pointer slows down or has stayed on it for a moment (a release or click always takes where it is).
   int pending = -1;
@@ -139,6 +152,22 @@ double Now() {
 }
 float Clamp01(float t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
 float EaseOut(float t) { t = 1 - Clamp01(t); return 1 - t * t * t; }
+float EaseOutBack(float t, float s = 1.55f) {
+  t = Clamp01(t) - 1.f;
+  return 1.f + t * t * ((s + 1.f) * t + s);
+}
+float Dur(float base) { return S.animSpeed <= 0.05f ? 0.f : base / S.animSpeed; }
+float Bounce(float t, float scale = 1.f) {
+  return S.animBounce <= 0.01f ? EaseOut(t) : EaseOutBack(t, S.animBounce * scale);
+}
+float OpenStagger(int n) {
+  if (!S.animStagger || n <= 1 || S.animSpeed <= 0.05f) return 0.f;
+  return std::min(T_OPEN_STAGGER_MAX, T_OPEN_SPREAD / (n - 1)) / S.animSpeed;
+}
+float OpenTotalMs(int n) {
+  if (S.animSpeed <= 0.05f) return 0.f;
+  return std::max(Dur(T_HUB_IN), Dur(T_SLICE_IN) + std::max(0, n - 1) * OpenStagger(n));
+}
 
 float SliceAng(const Wheel* w) { return 2 * PI / w->count; }
 float SliceAngle(const Wheel* w, int i) { return -PI / 2 + i * SliceAng(w); }
@@ -146,9 +175,25 @@ float SliceAngle(int i) { return SliceAngle(S.wheel, i); }
 D2D1_POINT_2F Polar(float r, float a) { return Point2F(r * cosf(a), r * sinf(a)); }
 
 // Tools of slice s in the outer ring: each SubStep wide (narrower when many must fit round), tool j's centre angle.
-float SubStep(int s) { return std::min(SUB_ANG, 1.9f * PI / std::max(1, S.wheel->slices[s].count)); }
-float SubAngle(int s, int j) { return SliceAngle(s) + (j - (S.wheel->slices[s].count - 1) / 2.0f) * SubStep(s); }
-D2D1_POINT_2F PanelCenter(const Wheel* w, int s) { return Polar(GRID_DIST, SliceAngle(w, s)); }
+float SubStep(const Wheel* w, int s) { return std::min(SUB_ANG, 1.9f * PI / std::max(1, w->slices[s].count)); }
+float SubStep(int s) { return SubStep(S.wheel, s); }
+float SubAngle(const Wheel* w, int s, int j) {
+  return SliceAngle(w, s) + (j - (w->slices[s].count - 1) / 2.0f) * SubStep(w, s);
+}
+float SubAngle(int s, int j) { return SubAngle(S.wheel, s, j); }
+D2D1_POINT_2F RawPanelCenter(const Wheel* w, int s) { return Polar(GRID_DIST, SliceAngle(w, s)); }
+// Safety clamp inside the monitor work area when an ultra-small display or huge scale can't fit full wheel bounds.
+D2D1_POINT_2F PanelCenter(const Wheel* w, int s) {
+  D2D1_POINT_2F c = RawPanelCenter(w, s);
+  if (S.work.right > S.work.left && S.k > 0) {
+    float wx = S.pos.x + S.cx, wy = S.pos.y + S.cy, half = PANEL / 2 + 12;
+    float loX = (S.work.left - wx) / S.k + half, hiX = (S.work.right - wx) / S.k - half;
+    float loY = (S.work.top - wy) / S.k + half, hiY = (S.work.bottom - wy) / S.k - half;
+    if (loX <= hiX) c.x = std::max(loX, std::min(hiX, c.x));
+    if (loY <= hiY) c.y = std::max(loY, std::min(hiY, c.y));
+  }
+  return c;
+}
 D2D1_POINT_2F TileCenter(int s, int j) {
   D2D1_POINT_2F c = PanelCenter(S.wheel, s);
   return Point2F(c.x + (j % 3 - 1) * (TILE + GAP), c.y + (j / 3 - 1) * (TILE + GAP));
@@ -162,7 +207,7 @@ int SliceAt(float a) {
 
 float Wrap(float a) { return a - 2 * PI * floorf((a + PI) / (2 * PI)); }  // to [-PI, PI)
 
-// Tool under (x,y) (logical, outside the main ring) for slice s: on its tile, or in its outer-ring wedge.
+// Tool under (x,y) (logical, outside the main ring) for slice s: strictly inside its tile or outer-ring petal.
 int ItemAt(int s, float x, float y) {
   const Slice& sl = S.wheel->slices[s];
   if (sl.grid) {
@@ -173,32 +218,63 @@ int ItemAt(int s, float x, float y) {
     return -1;
   }
   float d = hypotf(x, y);
-  if (d < R_SUB_IN - 8 || d > R_SUB_OUT + 60) return -1;  // a flick may overshoot the ring a little
-  int j = (int)lroundf(Wrap(atan2f(y, x) - SliceAngle(s)) / SubStep(s) + (sl.count - 1) / 2.0f);
+  if (d < R_SUB_IN - 3 || d > R_SUB_OUT + SUB_LIFT + 2) return -1;
+  float rel = Wrap(atan2f(y, x) - SliceAngle(s)), step = SubStep(s);
+  float halfSpan = sl.count * step / 2.0f;
+  if (fabsf(rel) > halfSpan) return -1;
+  int j = (int)floorf((rel + halfSpan) / step);
   return j >= 0 && j < sl.count ? j : -1;
 }
 
-// Logical bounds around the centre that fit every wheel's outer ring, anchor panels and the hint pill.
-void ComputeBounds() {
-  float r = R_SUB_OUT + 4;
-  S.minX = S.minY = -r;
-  S.maxX = S.maxY = r;
-  auto grow = [](D2D1_POINT_2F c, float r) {
-    S.minX = std::min(S.minX, c.x - r); S.maxX = std::max(S.maxX, c.x + r);
-    S.minY = std::min(S.minY, c.y - r); S.maxY = std::max(S.maxY, c.y + r);
+// Logical bounds around the centre for one specific wheel (main ring, its outer petals, any anchor panel, pill).
+void WheelBounds(const Wheel* w, float& mnX, float& mnY, float& mxX, float& mxY) {
+  float r = R_OUT + 24;
+  mnX = mnY = -r;
+  mxX = mxY = r;
+  auto growPt = [&](D2D1_POINT_2F p, float pad) {
+    mnX = std::min(mnX, p.x - pad); mxX = std::max(mxX, p.x + pad);
+    mnY = std::min(mnY, p.y - pad); mxY = std::max(mxY, p.y + pad);
   };
-  for (int c = 0; c < CTX_COUNT; c++) {
-    const Wheel& w = config::WheelFor(c);
-    for (int s = 0; s < w.count; s++)
-      if (w.slices[s].grid) grow(PanelCenter(&w, s), PANEL / 2 + 2);
+  bool anyDown = false;
+  for (int s = 0; s < w->count; s++) {
+    const Slice& sl = w->slices[s];
+    if (sl.grid) {
+      D2D1_POINT_2F c = RawPanelCenter(w, s);
+      growPt(c, PANEL / 2 + 16);
+      if (c.y > 0) anyDown = true;
+    } else if (sl.count > 0) {
+      float h = SubStep(w, s) / 2;
+      for (int j = 0; j < sl.count; j++) {
+        float a = SubAngle(w, s, j);
+        growPt(Polar(R_SUB_OUT + SUB_LIFT + 8, a), 14);
+        growPt(Polar(R_SUB_OUT + SUB_LIFT + 8, a - h), 10);
+        growPt(Polar(R_SUB_OUT + SUB_LIFT + 8, a + h), 10);
+        if (sinf(a) > 0.45f) anyDown = true;
+      }
+    }
   }
-  S.minX = std::min(S.minX, -PILL_MAXW / 2 - 2), S.maxX = std::max(S.maxX, PILL_MAXW / 2 + 2);
-  S.minY = std::min(S.minY, -PILL_Y - PILL_H), S.maxY = std::max(S.maxY, PILL_Y + PILL_H);
+  mxY = std::max(mxY, PILL_Y + PILL_H / 2 + 12);
+  if (anyDown) mnY = std::min(mnY, -PILL_Y - PILL_H / 2 - 12);
 }
 
-ComPtr<IDWriteTextFormat> Font(float size, bool trim) {
+// Logical bounds around the centre that fit every wheel's outer ring, anchor panels, shadows and the hint pill.
+void ComputeBounds() {
+  float r = R_SUB_OUT + 22;
+  S.minX = S.minY = -r;
+  S.maxX = S.maxY = r;
+  for (int c = 0; c < CTX_COUNT; c++) {
+    float x0, y0, x1, y1;
+    WheelBounds(&config::WheelFor(c), x0, y0, x1, y1);
+    S.minX = std::min(S.minX, x0); S.maxX = std::max(S.maxX, x1);
+    S.minY = std::min(S.minY, y0); S.maxY = std::max(S.maxY, y1);
+  }
+  S.minX = std::min(S.minX, -PILL_MAXW / 2 - 14), S.maxX = std::max(S.maxX, PILL_MAXW / 2 + 14);
+  S.minY = std::min(S.minY, -PILL_Y - PILL_H - 12), S.maxY = std::max(S.maxY, PILL_Y + PILL_H + 16);
+}
+
+ComPtr<IDWriteTextFormat> Font(float size, bool trim, DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_SEMI_BOLD) {
   ComPtr<IDWriteTextFormat> f;
-  S.dw->CreateTextFormat(L"Inter", nullptr, DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_STYLE_NORMAL,
+  S.dw->CreateTextFormat(L"Inter", nullptr, weight, DWRITE_FONT_STYLE_NORMAL,
                          DWRITE_FONT_STRETCH_NORMAL, size, L"en-us", &f);
   f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
   f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -357,19 +433,26 @@ UINT32 Mix(UINT32 a, UINT32 b, float t) {
   return ch(16) | ch(8) | ch(0);
 }
 
-// The accent and its darker shades (same ratios as the reference design); text/icons on it go dark or white.
+// The accent and its deep obsidian glass shades; high contrast over AE's gray timeline and dark comps alike.
 void SetAccent(UINT32 a) {
   C_ACTIVE = a;
-  C_RIM = Shade(a, 0.60f);
-  C_HUBRING = Shade(a, 0.81f);
-  C_BUBLINE = Shade(a, 0.64f);
-  C_PANELLINE = Shade(a, 0.48f);
-  C_PANEL = Mix(0x131317, a, 0.06f);
-  C_SLICE = Mix(0x232123, a, 0.05f);
-  C_SUB = Mix(0x2A2729, a, 0.07f);
-  S.rimBrush.Reset();  // rebuilt with the new accent on the next draw
-  S.baseOk = false;
   float lum = (0.2126f * ((a >> 16) & 0xFF) + 0.7152f * ((a >> 8) & 0xFF) + 0.0722f * (a & 0xFF)) / 255;
+  UINT32 tint = lum > 0.62f ? Shade(a, 0.70f) : a;  // keep active glass high-contrast with white ink on bright accents
+  C_ACTIVE_BRIGHT = Mix(a, 0xFFFFFF, 0.30f);
+  C_ACTIVE_TOP = Mix(0x191822, tint, 0.60f);
+  C_ACTIVE_BOT = Mix(0x0D0D13, tint, 0.38f);
+  C_HUBRING = Mix(0xFFFFFF, a, 0.65f);
+  C_PANELLINE = Shade(a, 0.62f);
+  C_PANEL = Mix(0x0E0E13, a, 0.03f);
+  C_SLICE_TOP = Mix(0x16161C, a, 0.03f);
+  C_SLICE_BOT = Mix(0x0C0C10, a, 0.02f);
+  C_SUB_TOP = Mix(0x191920, a, 0.04f);
+  C_SUB_BOT = Mix(0x0E0E13, a, 0.03f);
+  S.restFillBrush.Reset();
+  S.subFillBrush.Reset();
+  S.activeFillBrush.Reset();
+  S.bevelBrush.Reset();
+  S.baseOk = false;
   DARK_ON_ACTIVE = lum > 0.42f;
   C_DARK = DARK_ON_ACTIVE ? 0x0A0A0A : 0xFFFFFF;
 }
@@ -423,9 +506,6 @@ std::wstring IniGet(const wchar_t* key) {
   return v;
 }
 
-void IniSet(const wchar_t* key, const std::wstring& v) {
-  WritePrivateProfileStringW(L"wheel", key, v.empty() ? nullptr : v.c_str(), IniPath().c_str());
-}
 
 // The square a crop (zoom, centre as a fraction of the size) covers in a w x h picture.
 WICRect CropRect(UINT w, UINT h, float zoom, float nx, float ny) {
@@ -481,360 +561,43 @@ void LoadPicture() {
   else SetAccent(pic ? AccentOf(pic.Get()) : 0xFF00F0);
 }
 
-std::wstring PickImageFile(HWND owner) {
-  std::wstring out;
-  ComPtr<IFileOpenDialog> dlg;
-  if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return out;
-  COMDLG_FILTERSPEC types[] = {
-      {L"Pictures", L"*.png;*.jpg;*.jpeg;*.jfif;*.webp;*.heic;*.heif;*.avif;*.jxl;*.gif;*.bmp;*.tif;*.tiff;*.ico;*.jxr;"
-                    L"*.wdp;*.dng;*.cr2;*.cr3;*.nef;*.arw;*.raf;*.orf;*.rw2"},
-      {L"All files", L"*.*"}};
-  dlg->SetFileTypes(2, types);
-  dlg->SetTitle(L"Wursi – choose a photo for the middle of the wheel");
-  ComPtr<IShellItem> item;
-  PWSTR path = nullptr;
-  if (SUCCEEDED(dlg->Show(owner)) && SUCCEEDED(dlg->GetResult(&item)) &&
-      SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-    out = path;
-    CoTaskMemFree(path);
-  }
-  return out;
+FILETIME FileMtime(const std::wstring& path) {
+  WIN32_FILE_ATTRIBUTE_DATA d{};
+  return GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &d) ? d.ftLastWriteTime : FILETIME{};
+}
+bool SameTime(const FILETIME& a, const FILETIME& b) {
+  return a.dwLowDateTime == b.dwLowDateTime && a.dwHighDateTime == b.dwHighDateTime;
 }
 
-// ---------- picture editor (Ctrl+right-click the hub) ----------
-// Instagram-style: the photo behind a circular crop, drag to move, wheel/slider to zoom, Save bakes a 512 px PNG.
-// The window exists only while editing.
-const float EW = 460, EH = 574, CROP_X = 30, CROP_Y = 56, CROP = 400, CR = 190, SL_X0 = 70, SL_X1 = 390, SL_Y = 484;
-const D2D1_RECT_F kButtons[4] = {{30, 520, 140, 554}, {148, 520, 228, 554}, {262, 520, 342, 554}, {350, 520, 430, 554}};
-const wchar_t* kButtonText[4] = {L"Change photo", L"Remove", L"Cancel", L"Save"};
-enum { B_CHANGE, B_REMOVE, B_CANCEL, B_SAVE };
-
-struct Editor {
-  HWND hwnd = nullptr;
-  ComPtr<ID2D1HwndRenderTarget> rt;
-  ComPtr<ID2D1SolidColorBrush> brush;
-  ComPtr<IDWriteTextFormat> fTitle, fHint, fBtn;
-  ComPtr<IWICBitmap> src;  // the photo being edited (longer side <= 1600 px)
-  ComPtr<ID2D1Bitmap> bmp;
-  std::wstring srcPath;
-  float w = 1, h = 1, zoom = 1, cx = 0, cy = 0;  // crop = square of side min(w,h)/zoom centred on (cx,cy), src px
-  float dpi = 96;
-  int drag = 0, pressed = -1, result = 0;  // drag: 1 pan, 2 slider; result: 1 save, 2 cancel, 3 remove
-  D2D1_POINT_2F last{};
-} E;
-
-float CropSide() { return std::min(E.w, E.h) / E.zoom; }
-float ViewScale() { return 2 * CR / CropSide(); }
-D2D1_POINT_2F CropCenter() { return Point2F(CROP_X + CROP / 2, CROP_Y + CROP / 2); }
-
-void ClampCrop() {
-  E.zoom = std::max(1.f, std::min(5.f, E.zoom));
-  float half = CropSide() / 2;
-  E.cx = std::max(half, std::min(E.w - half, E.cx));
-  E.cy = std::max(half, std::min(E.h - half, E.cy));
-}
-
-// Zoom to z keeping the photo point under p (logical px) where it is.
-void ZoomAt(float z, D2D1_POINT_2F p) {
-  D2D1_POINT_2F c = CropCenter();
-  float px = E.cx + (p.x - c.x) / ViewScale(), py = E.cy + (p.y - c.y) / ViewScale();
-  E.zoom = std::max(1.f, std::min(5.f, z));
-  E.cx = px - (p.x - c.x) / ViewScale();
-  E.cy = py - (p.y - c.y) / ViewScale();
-  ClampCrop();
-  InvalidateRect(E.hwnd, nullptr, FALSE);
-}
-
-bool LoadSource(const std::wstring& path, float zoom, float nx, float ny) {
-  ComPtr<IWICBitmap> src = DecodeImage(path, 1600);
-  ComPtr<ID2D1Bitmap> bmp = src ? ToD2D(E.rt.Get(), src.Get()) : nullptr;
-  if (!bmp) {
-    MessageBoxW(E.hwnd ? E.hwnd : S.aeMain.load(),
-                L"Windows can't read that picture. Try PNG, JPEG, WebP, HEIC, AVIF, GIF, BMP or TIFF.", L"Wursi",
-                MB_ICONWARNING);
-    return false;
-  }
-  UINT w = 0, h = 0;
-  src->GetSize(&w, &h);
-  E.src = src, E.bmp = bmp, E.srcPath = path;
-  E.w = (float)w, E.h = (float)h, E.zoom = zoom, E.cx = nx * w, E.cy = ny * h;
-  ClampCrop();
-  InvalidateRect(E.hwnd, nullptr, FALSE);
-  return true;
-}
-
-ID2D1SolidColorBrush* EBrush(UINT32 rgb, float a = 1) {
-  E.brush->SetColor(ColorF(rgb, a));
-  return E.brush.Get();
-}
-
-void EditorDraw() {
-  ID2D1HwndRenderTarget* rt = E.rt.Get();
-  rt->BeginDraw();
-  rt->Clear(ColorF(0x17171B));
-  rt->DrawText(L"Wheel picture", 13, E.fTitle.Get(), RectF(CROP_X, 16, CROP_X + CROP, 44), EBrush(C_TEXT));
-  rt->DrawText(L"Drag to move · scroll to zoom", 29, E.fHint.Get(), RectF(CROP_X, 18, CROP_X + CROP, 44),
-               EBrush(0x8A8A94));
-  D2D1_RECT_F crop = RectF(CROP_X, CROP_Y, CROP_X + CROP, CROP_Y + CROP);
-  D2D1_POINT_2F c = CropCenter();
-  rt->FillRectangle(crop, EBrush(0x0F0F12));
-  if (E.bmp) {
-    float s = ViewScale();
-    rt->PushAxisAlignedClip(crop, D2D1_ANTIALIAS_MODE_ALIASED);
-    rt->DrawBitmap(E.bmp.Get(), RectF(c.x - E.cx * s, c.y - E.cy * s, c.x + (E.w - E.cx) * s, c.y + (E.h - E.cy) * s),
-                   1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-    ComPtr<ID2D1RectangleGeometry> rg;
-    ComPtr<ID2D1EllipseGeometry> eg;
-    ComPtr<ID2D1GeometryGroup> outside;  // the square minus the circle
-    S.d2d->CreateRectangleGeometry(crop, &rg);
-    S.d2d->CreateEllipseGeometry(Ellipse(c, CR, CR), &eg);
-    ID2D1Geometry* parts[] = {rg.Get(), eg.Get()};
-    S.d2d->CreateGeometryGroup(D2D1_FILL_MODE_ALTERNATE, parts, 2, &outside);
-    rt->FillGeometry(outside.Get(), EBrush(0x000000, 0.62f));
-    rt->PopAxisAlignedClip();
-  }
-  rt->DrawEllipse(Ellipse(c, CR, CR), EBrush(C_ACTIVE), 2);
-  // zoom slider
-  float t = (E.zoom - 1) / 4, kx = SL_X0 + t * (SL_X1 - SL_X0);
-  rt->DrawText(L"−", 1, E.fBtn.Get(), RectF(CROP_X, SL_Y - 12, SL_X0 - 8, SL_Y + 12), EBrush(0x8A8A94));
-  rt->DrawText(L"+", 1, E.fBtn.Get(), RectF(SL_X1 + 8, SL_Y - 12, CROP_X + CROP, SL_Y + 12), EBrush(0x8A8A94));
-  rt->DrawLine(Point2F(SL_X0, SL_Y), Point2F(SL_X1, SL_Y), EBrush(0x34343C), 4);
-  rt->DrawLine(Point2F(SL_X0, SL_Y), Point2F(kx, SL_Y), EBrush(C_ACTIVE), 4);
-  rt->FillEllipse(Ellipse(Point2F(kx, SL_Y), 9, 9), EBrush(C_TEXT));
-  for (int i = 0; i < 4; i++) {
-    bool save = i == B_SAVE;
-    D2D1_ROUNDED_RECT r = RoundedRect(kButtons[i], 8, 8);
-    rt->FillRoundedRectangle(r, EBrush(save ? C_ACTIVE : (E.pressed == i ? 0x3A3A44 : 0x2A2A31)));
-    rt->DrawText(kButtonText[i], (UINT32)wcslen(kButtonText[i]), E.fBtn.Get(), kButtons[i], EBrush(save ? C_DARK : C_TEXT));
-  }
-  rt->EndDraw();
-}
-
-D2D1_POINT_2F EPoint(LPARAM lp) { return Point2F(GET_X_LPARAM(lp) * 96 / E.dpi, GET_Y_LPARAM(lp) * 96 / E.dpi); }
-
-bool In(const D2D1_RECT_F& r, D2D1_POINT_2F p) { return p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom; }
-
-int ButtonAt(D2D1_POINT_2F p) {
-  for (int i = 0; i < 4; i++) if (In(kButtons[i], p)) return i;
-  return -1;
-}
-
-bool OnSlider(D2D1_POINT_2F p) { return fabsf(p.y - SL_Y) < 14 && p.x > SL_X0 - 12 && p.x < SL_X1 + 12; }
-
-void SliderTo(float x) { ZoomAt(1 + 4 * std::max(0.f, std::min(1.f, (x - SL_X0) / (SL_X1 - SL_X0))), CropCenter()); }
-
-void Press(int b) {
-  if (b == B_CHANGE) {
-    std::wstring path = PickImageFile(E.hwnd);
-    if (!path.empty()) LoadSource(path, 1, 0.5f, 0.5f);
-  } else if (b == B_REMOVE) E.result = 3;
-  else if (b == B_CANCEL) E.result = 2;
-  else if (b == B_SAVE) E.result = 1;
-}
-
-LRESULT CALLBACK EditorProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-  switch (msg) {
-    case WM_PAINT: {
-      PAINTSTRUCT ps;
-      BeginPaint(hwnd, &ps);
-      if (E.rt) EditorDraw();
-      EndPaint(hwnd, &ps);
-      return 0;
-    }
-    case WM_LBUTTONDOWN: {
-      D2D1_POINT_2F p = EPoint(lp);
-      SetCapture(hwnd);
-      if (In(RectF(CROP_X, CROP_Y, CROP_X + CROP, CROP_Y + CROP), p)) E.drag = 1, E.last = p;
-      else if (OnSlider(p)) E.drag = 2, SliderTo(p.x);
-      else E.pressed = ButtonAt(p);
-      InvalidateRect(hwnd, nullptr, FALSE);
-      return 0;
-    }
-    case WM_MOUSEMOVE: {
-      D2D1_POINT_2F p = EPoint(lp);
-      if (E.drag == 1) {
-        E.cx -= (p.x - E.last.x) / ViewScale();
-        E.cy -= (p.y - E.last.y) / ViewScale();
-        E.last = p;
-        ClampCrop();
-        InvalidateRect(hwnd, nullptr, FALSE);
-      } else if (E.drag == 2) SliderTo(p.x);
-      return 0;
-    }
-    case WM_LBUTTONUP: {
-      ReleaseCapture();
-      int b = E.pressed;
-      E.pressed = -1, E.drag = 0;
-      if (b >= 0 && ButtonAt(EPoint(lp)) == b) Press(b);
-      InvalidateRect(hwnd, nullptr, FALSE);
-      return 0;
-    }
-    case WM_MOUSEWHEEL: {
-      POINT sp{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-      ScreenToClient(hwnd, &sp);
-      D2D1_POINT_2F p = Point2F(sp.x * 96 / E.dpi, sp.y * 96 / E.dpi);
-      if (!In(RectF(CROP_X, CROP_Y, CROP_X + CROP, CROP_Y + CROP), p)) p = CropCenter();
-      ZoomAt(E.zoom * (GET_WHEEL_DELTA_WPARAM(wp) > 0 ? 1.1f : 1 / 1.1f), p);
-      return 0;
-    }
-    case WM_SETCURSOR:
-      if (LOWORD(lp) == HTCLIENT) {
-        POINT cp;
-        GetCursorPos(&cp);
-        ScreenToClient(hwnd, &cp);
-        D2D1_POINT_2F p = Point2F(cp.x * 96 / E.dpi, cp.y * 96 / E.dpi);
-        bool crop = In(RectF(CROP_X, CROP_Y, CROP_X + CROP, CROP_Y + CROP), p);
-        SetCursor(LoadCursor(nullptr, crop ? IDC_SIZEALL : (ButtonAt(p) >= 0 || OnSlider(p)) ? IDC_HAND : IDC_ARROW));
-        return TRUE;
-      }
-      break;
-    case WM_KEYDOWN:
-      if (wp == VK_ESCAPE) E.result = 2;
-      else if (wp == VK_RETURN) E.result = 1;
-      return 0;
-    case WM_CLOSE:
-      E.result = 2;
-      return 0;
-  }
-  return DefWindowProcW(hwnd, msg, wp, lp);
-}
-
-bool SavePng(IWICBitmapSource* src, const std::wstring& file) {
-  IWICImagingFactory* wic = Wic();
-  ComPtr<IWICStream> st;
-  ComPtr<IWICBitmapEncoder> enc;
-  ComPtr<IWICBitmapFrameEncode> fr;
-  ComPtr<IWICFormatConverter> conv;
-  UINT w = 0, h = 0;
-  src->GetSize(&w, &h);
-  WICPixelFormatGUID fmt = GUID_WICPixelFormat32bppBGRA;
-  return SUCCEEDED(wic->CreateStream(&st)) && SUCCEEDED(st->InitializeFromFilename(file.c_str(), GENERIC_WRITE)) &&
-         SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc)) &&
-         SUCCEEDED(enc->Initialize(st.Get(), WICBitmapEncoderNoCache)) && SUCCEEDED(enc->CreateNewFrame(&fr, nullptr)) &&
-         SUCCEEDED(fr->Initialize(nullptr)) && SUCCEEDED(fr->SetSize(w, h)) && SUCCEEDED(fr->SetPixelFormat(&fmt)) &&
-         SUCCEEDED(wic->CreateFormatConverter(&conv)) &&
-         SUCCEEDED(conv->Initialize(src, GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0,
-                                    WICBitmapPaletteTypeMedianCut)) &&
-         SUCCEEDED(fr->WriteSource(conv.Get(), nullptr)) && SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
-}
-
-// Keep the original next to the plugin (so editing again starts from it), bake the crop to picture.png.
-void SaveEditor() {
-  IWICImagingFactory* wic = Wic();
-  std::wstring ext = PathFindExtensionW(E.srcPath.c_str()), srcName = L"picture-src" + ext, old = IniGet(L"source");
-  if (_wcsicmp(E.srcPath.c_str(), (S.dir + srcName).c_str()) != 0) {
-    if (!old.empty()) DeleteFileW((S.dir + old).c_str());
-    if (!CopyFileW(E.srcPath.c_str(), (S.dir + srcName).c_str(), FALSE)) srcName.clear();
-  }
-  WICRect r = CropRect((UINT)E.w, (UINT)E.h, E.zoom, E.cx / E.w, E.cy / E.h);
-  ComPtr<IWICBitmapClipper> clip;
-  ComPtr<IWICBitmapScaler> sc;
-  if (FAILED(wic->CreateBitmapClipper(&clip)) || FAILED(clip->Initialize(E.src.Get(), &r)) ||
-      FAILED(wic->CreateBitmapScaler(&sc)) || FAILED(sc->Initialize(clip.Get(), 512, 512, WICBitmapInterpolationModeFant)) ||
-      !SavePng(sc.Get(), S.dir + L"picture.png")) {
-    MessageBoxW(S.aeMain.load(), L"Couldn't save the picture into the plugin folder.", L"Wursi", MB_ICONWARNING);
-    return;
-  }
-  wchar_t crop[96];
-  swprintf_s(crop, L"%.4f,%.4f,%.4f", E.zoom, E.cx / E.w, E.cy / E.h);
-  IniSet(L"picture", L"picture.png");
-  IniSet(L"source", srcName);
-  IniSet(L"crop", crop);
-  LoadPicture();
-}
-
-void RemovePicture() {
-  std::wstring pic = IniGet(L"picture"), src = IniGet(L"source");
-  if (!pic.empty()) DeleteFileW((S.dir + pic).c_str());
-  if (!src.empty()) DeleteFileW((S.dir + src).c_str());
-  IniSet(L"picture", L"");
-  IniSet(L"source", L"");
-  IniSet(L"crop", L"");
-  LoadPicture();
-}
-
-// Opens on the saved photo and crop (or asks for a photo first), runs until Save/Cancel/Remove.
-void OpenEditor() {
-  std::wstring source = IniGet(L"source"), pic = IniGet(L"picture"), start;
-  float zoom = 1, nx = 0.5f, ny = 0.5f;
-  if (!source.empty()) {
-    start = S.dir + source;
-    swscanf_s(IniGet(L"crop").c_str(), L"%f,%f,%f", &zoom, &nx, &ny);
-  } else if (!pic.empty()) start = S.dir + pic;  // a picture from before the editor existed
-  else start = PickImageFile(S.aeMain.load());
-  if (start.empty()) return;
-
-  static bool registered = false;
-  if (!registered) {
-    WNDCLASSEXW wc{sizeof(wc)};
-    wc.lpfnWndProc = EditorProc;
-    wc.hInstance = S.inst;
-    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    wc.lpszClassName = L"WursiPictureEditor";
-    registered = RegisterClassExW(&wc) != 0;
-  }
-  POINT cur;
-  GetCursorPos(&cur);
-  HMONITOR mon = MonitorFromPoint(cur, MONITOR_DEFAULTTONEAREST);
-  UINT dpiX = 96, dpiY = 96;
-  GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dpiX, &dpiY);
-  E.dpi = (float)dpiX;
-  DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
-  RECT rc{0, 0, (LONG)(EW * E.dpi / 96), (LONG)(EH * E.dpi / 96)};
-  AdjustWindowRectExForDpi(&rc, style, FALSE, 0, dpiX);
-  MONITORINFO mi{sizeof(mi)};
-  GetMonitorInfoW(mon, &mi);
-  int ww = rc.right - rc.left, wh = rc.bottom - rc.top;
-  int x = (mi.rcWork.left + mi.rcWork.right - ww) / 2, y = (mi.rcWork.top + mi.rcWork.bottom - wh) / 2;
-  E.hwnd = CreateWindowExW(0, L"WursiPictureEditor", L"Wursi – wheel picture", style, x, y, ww, wh,
-                           S.aeMain.load(), nullptr, S.inst, nullptr);
-  if (!E.hwnd) return;
-  BOOL dark = TRUE;
-  DwmSetWindowAttribute(E.hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
-  RECT cr;
-  GetClientRect(E.hwnd, &cr);
-  if (FAILED(S.d2d->CreateHwndRenderTarget(
-          RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE, PixelFormat(), E.dpi, E.dpi),
-          HwndRenderTargetProperties(E.hwnd, SizeU(cr.right, cr.bottom)), &E.rt))) {
-    DestroyWindow(E.hwnd);
-    E = Editor();
-    return;
-  }
-  E.rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-  E.rt->CreateSolidColorBrush(ColorF(0), &E.brush);
-  auto font = [](float size, DWRITE_FONT_WEIGHT wgt, DWRITE_TEXT_ALIGNMENT align) {
-    ComPtr<IDWriteTextFormat> f;
-    S.dw->CreateTextFormat(L"Inter", nullptr, wgt, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"en-us", &f);
-    f->SetTextAlignment(align);
-    f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-    return f;
+// Hot-reload animation, scale, holdMs, accent and hub picture whenever wursi.ini or picture.png changes
+// (edited from Window > Extensions > Wursi, takes effect on the next Shift+Space with no restart).
+void ReloadIni(bool force = false) {
+  FILETIME it = FileMtime(IniPath()), pt = FileMtime(S.dir + L"picture.png");
+  if (!force && S.iniLoaded && SameTime(it, S.iniTime) && SameTime(pt, S.picTime)) return;
+  S.iniLoaded = true;
+  S.iniTime = it;
+  S.picTime = pt;
+  auto num = [](const wchar_t* k, float def, float lo, float hi) {
+    std::wstring v = IniGet(k);
+    if (v.empty()) return def;
+    float f = (float)_wtof(v.c_str());
+    return std::max(lo, std::min(hi, f));
   };
-  E.fTitle = font(16, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING);
-  E.fHint = font(12, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING);
-  E.fBtn = font(13, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
-  if (!LoadSource(start, zoom, nx, ny)) {
-    DestroyWindow(E.hwnd);
-    E = Editor();
-    return;
+  S.animSpeed = num(L"animSpeed", 1.0f, 0.0f, 3.0f);
+  S.animBounce = num(L"animBounce", 1.55f, 0.0f, 3.0f);
+  std::wstring stg = IniGet(L"animStagger");
+  S.animStagger = stg.empty() || _wtoi(stg.c_str()) != 0;
+  std::wstring sc = IniGet(L"scale");
+  if (!sc.empty()) {
+    float f = (float)_wtof(sc.c_str());
+    if (f >= 0.3f && f <= 3.0f) S.cfg.scale = f;
   }
-  ShowWindow(E.hwnd, SW_SHOW);
-  SetForegroundWindow(E.hwnd);
-  while (!E.result && !S.quit) {
-    MsgWaitForMultipleObjects(0, nullptr, FALSE, 100, QS_ALLINPUT);
-    MSG m;
-    while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
-      TranslateMessage(&m);
-      DispatchMessageW(&m);
-    }
+  std::wstring hm = IniGet(L"holdMs");
+  if (!hm.empty()) {
+    int m = _wtoi(hm.c_str());
+    if (m >= 50 && m <= 2000) S.cfg.holdMs = (DWORD)m;
   }
-  int result = E.result;
-  if (result == 1) SaveEditor();
-  else if (result == 3) RemovePicture();
-  DestroyWindow(E.hwnd);
-  E = Editor();
-  if (HWND ae = S.aeMain.load()) SetForegroundWindow(ae);
-  S.wantOpen = S.wantRelease = S.wantClick = S.wantClose = S.wantRight = false;  // input that arrived meanwhile
+  LoadPicture();
 }
 
 bool Init(HINSTANCE inst) {
@@ -852,16 +615,19 @@ bool Init(HINSTANCE inst) {
   if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                                  reinterpret_cast<IUnknown**>(S.dw.GetAddressOf()))))
     return false;
-  S.fSlice = Font(15, false);
-  S.fHub = Font(17, false);
-  S.fBub = Font(12, true);
-  S.fPill = Font(13, true);
+  S.fSlice = Font(14.5f, false, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  S.fHub = Font(16.5f, false, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  S.fBub = Font(11.5f, true, DWRITE_FONT_WEIGHT_MEDIUM);
+  S.fPill = Font(12.5f, true, DWRITE_FONT_WEIGHT_MEDIUM);
   S.fPill->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+  D2D1_STROKE_STYLE_PROPERTIES sp = StrokeStyleProperties(
+      D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND);
+  S.d2d->CreateStrokeStyle(&sp, nullptr, 0, &S.roundCap);
   S.memDC = CreateCompatibleDC(nullptr);
   S.dir = ModuleDir();
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // WIC and the file dialog
   LoadLogo();
-  LoadPicture();
+  ReloadIni(true);
   config::Load(S.dir);
   ComputeBounds();
 
@@ -929,21 +695,20 @@ ID2D1Bitmap* IconBitmap(const char* src, int px, bool dark) {
 bool WarmIcon() {
   int px = (int)lroundf(20 * S.k);
   for (int s = 0; s < S.wheel->count; s++)
-    for (int j = 0; j < S.wheel->slices[s].count; j++)
-      for (bool dark : {false, DARK_ON_ACTIVE}) {
-        const char* src = S.wheel->slices[s].items[j].icon;
-        if (!src) continue;
-        bool have = false;
-        for (auto& e : S.icons) have |= e.src == src && e.dark == dark && e.px == px;
-        if (!have) return IconBitmap(src, px, dark), true;
-      }
+    for (int j = 0; j < S.wheel->slices[s].count; j++) {
+      const char* src = S.wheel->slices[s].items[j].icon;
+      if (!src) continue;
+      bool have = false;
+      for (auto& e : S.icons) have |= e.src == src && !e.dark && e.px == px;
+      if (!have) return IconBitmap(src, px, false), true;
+    }
   return false;
 }
 
-void Icon(const char* src, float x, float y, float size, bool dark) {
+void Icon(const char* src, float x, float y, float size, bool dark, float alpha = 1.f) {
   ID2D1Bitmap* bmp = IconBitmap(src, (int)lroundf(size * S.k), dark);
-  if (!bmp) return;
-  S.cur->DrawBitmap(bmp, RectF(x - size / 2, y - size / 2, x + size / 2, y + size / 2), 1,
+  if (!bmp || alpha <= 0.01f) return;
+  S.cur->DrawBitmap(bmp, RectF(x - size / 2, y - size / 2, x + size / 2, y + size / 2), alpha,
                     D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
 }
 
@@ -952,8 +717,9 @@ ID2D1SolidColorBrush* Brush(UINT32 rgb, float a = 1) {
   return S.brush.Get();
 }
 
-void Text(const wchar_t* s, IDWriteTextFormat* f, float x, float y, float halfW, UINT32 rgb) {
-  S.cur->DrawText(s, (UINT32)wcslen(s), f, RectF(x - halfW, y - 12, x + halfW, y + 12), Brush(rgb),
+void Text(const wchar_t* s, IDWriteTextFormat* f, float x, float y, float halfW, UINT32 rgb, float alpha = 1.f) {
+  if (alpha <= 0.01f) return;
+  S.cur->DrawText(s, (UINT32)wcslen(s), f, RectF(x - halfW, y - 12, x + halfW, y + 12), Brush(rgb, alpha),
                  D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
@@ -963,27 +729,48 @@ ComPtr<ID2D1PathGeometry> Arc(float a0, float a1, float r) {
   S.d2d->CreatePathGeometry(&g);
   g->Open(&k);
   k->BeginFigure(Polar(r, a0), D2D1_FIGURE_BEGIN_HOLLOW);
-  k->AddArc(ArcSegment(Polar(r, a1), SizeF(r, r), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+  k->AddArc(ArcSegment(Polar(r, a1), SizeF(r, r), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                       a1 - a0 > PI ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
   k->EndFigure(D2D1_FIGURE_END_OPEN);
   k->Close();
   return g;
 }
 
-// A ring segment from angle a0 to a1 (clockwise), with a straight gap of `gap` px on each side (half each) so
-// neighbours are parted by an even channel, like separators, instead of a wedge that thins toward the centre.
-ComPtr<ID2D1PathGeometry> GapSector(float a0, float a1, float rIn, float rOut, float gap) {
-  float gi = gap / 2 / rIn, go = gap / 2 / rOut;
+// A ring segment from angle a0 to a1 (clockwise) with a straight even channel of `gap` px on each side and smooth
+// filleted corners of radius `cornerR` (quadratic beziers tangent to both radial edges and circular arcs).
+ComPtr<ID2D1PathGeometry> RoundedGapSector(float a0, float a1, float rIn, float rOut, float gap, float cornerR) {
   ComPtr<ID2D1PathGeometry> g;
   ComPtr<ID2D1GeometrySink> k;
   S.d2d->CreatePathGeometry(&g);
   g->Open(&k);
-  k->BeginFigure(Polar(rIn, a0 + gi), D2D1_FIGURE_BEGIN_FILLED);
-  k->AddLine(Polar(rOut, a0 + go));
-  k->AddArc(ArcSegment(Polar(rOut, a1 - go), SizeF(rOut, rOut), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE,
-                       a1 - a0 - 2 * go > PI ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
-  k->AddLine(Polar(rIn, a1 - gi));
-  k->AddArc(ArcSegment(Polar(rIn, a0 + gi), SizeF(rIn, rIn), 0, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
-                       a1 - a0 - 2 * gi > PI ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
+  if (gap <= 0.01f && a1 - a0 >= 2 * PI - 0.01f) {  // single full-ring slice: two 180-deg arcs per ring
+    k->BeginFigure(Polar(rOut, a0), D2D1_FIGURE_BEGIN_FILLED);
+    k->AddArc(ArcSegment(Polar(rOut, a0 + PI), SizeF(rOut, rOut), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+    k->AddArc(ArcSegment(Polar(rOut, a0), SizeF(rOut, rOut), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+    k->EndFigure(D2D1_FIGURE_END_CLOSED);
+    k->BeginFigure(Polar(rIn, a0), D2D1_FIGURE_BEGIN_FILLED);
+    k->AddArc(ArcSegment(Polar(rIn, a0 + PI), SizeF(rIn, rIn), 0, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+    k->AddArc(ArcSegment(Polar(rIn, a0), SizeF(rIn, rIn), 0, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+    k->EndFigure(D2D1_FIGURE_END_CLOSED);
+    k->Close();
+    return g;
+  }
+  float gi = gap / 2 / rIn, go = gap / 2 / rOut;
+  float ai0 = a0 + gi, ai1 = a1 - gi, ao0 = a0 + go, ao1 = a1 - go;
+  float crIn = std::min({cornerR, (rOut - rIn) * 0.35f, std::max(2.f, (ai1 - ai0) * rIn * 0.35f)});
+  float crOut = std::min({cornerR, (rOut - rIn) * 0.35f, std::max(2.f, (ao1 - ao0) * rOut * 0.35f)});
+  float dAi = crIn / rIn, dAo = crOut / rOut;
+  k->BeginFigure(Polar(rIn + crIn, ai0), D2D1_FIGURE_BEGIN_FILLED);
+  k->AddLine(Polar(rOut - crOut, ao0));
+  k->AddQuadraticBezier(QuadraticBezierSegment(Polar(rOut, ao0), Polar(rOut, ao0 + dAo)));
+  k->AddArc(ArcSegment(Polar(rOut, ao1 - dAo), SizeF(rOut, rOut), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                       ao1 - ao0 - 2 * dAo > PI ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
+  k->AddQuadraticBezier(QuadraticBezierSegment(Polar(rOut, ao1), Polar(rOut - crOut, ao1)));
+  k->AddLine(Polar(rIn + crIn, ai1));
+  k->AddQuadraticBezier(QuadraticBezierSegment(Polar(rIn, ai1), Polar(rIn, ai1 - dAi)));
+  k->AddArc(ArcSegment(Polar(rIn, ai0 + dAi), SizeF(rIn, rIn), 0, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+                       ai1 - ai0 - 2 * dAi > PI ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
+  k->AddQuadraticBezier(QuadraticBezierSegment(Polar(rIn, ai0), Polar(rIn + crIn, ai0)));
   k->EndFigure(D2D1_FIGURE_END_CLOSED);
   k->Close();
   return g;
@@ -992,20 +779,26 @@ ComPtr<ID2D1PathGeometry> GapSector(float a0, float a1, float rIn, float rOut, f
 void BuildGeometry() {
   const Wheel* w = S.wheel;
   float ang = SliceAng(w), sep = w->count > 1 ? SEP_W : 0;
+  float half = std::min(64.f, R_CONTENT * sinf(ang / 2) - 4);
+  IDWriteTextFormat* sliceFmt = half < 50 ? S.fBub.Get() : S.fSlice.Get();
   S.geo.assign(w->count, SliceGeo());
   for (int s = 0; s < w->count; s++) {
     SliceGeo& g = S.geo[s];
-    float a0 = SliceAngle(s) - ang / 2, a1 = a0 + ang, gr = sep / 2 / R_RIM;
-    g.rest = GapSector(a0, a1, R_IN, R_OUT, sep);
-    g.active = GapSector(a0, a1, R_IN, R_ACTIVE, sep);
-    g.rim = Arc(a0 + gr, a1 - gr, R_RIM);
+    float a0 = SliceAngle(s) - ang / 2, a1 = a0 + ang;
+    g.wedge = RoundedGapSector(a0, a1, R_IN, R_OUT, sep, SLICE_CR);
     const Slice& sl = w->slices[s];
+    g.labelHalf = half;
+    if (!sl.icon && sl.label && sl.label[0])
+      S.dw->CreateTextLayout(sl.label, (UINT32)wcslen(sl.label), sliceFmt, half * 2, 24, &g.label);
     if (sl.grid || !sl.count) continue;
-    float h = SubStep(s) / 2, b0 = SubAngle(s, 0) - h, b1 = SubAngle(s, sl.count - 1) + h, pad = 6 / R_SUB_OUT;
-    g.band = GapSector(b0 - pad, b1 + pad, R_SUB_IN - 6, R_SUB_OUT + 6, 0);
+    float h = SubStep(s) / 2;
     for (int j = 0; j < sl.count; j++) {
       float c = SubAngle(s, j);
-      g.sub.push_back(GapSector(c - h, c + h, R_SUB_IN, R_SUB_OUT, SUB_GAP));
+      g.sub.push_back(RoundedGapSector(c - h, c + h, R_SUB_IN, R_SUB_OUT, SUB_GAP, SUB_CR));
+      ComPtr<IDWriteTextLayout> tl;
+      if (sl.items[j].label && sl.items[j].label[0])
+        S.dw->CreateTextLayout(sl.items[j].label, (UINT32)wcslen(sl.items[j].label), S.fBub.Get(), 88, 24, &tl);
+      g.subLabel.push_back(tl);
     }
   }
 }
@@ -1015,14 +808,92 @@ void SetWheel(int ctx) {
   S.level.assign(S.wheel->count, 0.f);
   S.pending = -1;
   S.slice = S.item = -1;
+  S.ptrAlpha = 0;
   BuildGeometry();
   S.baseOk = false;
 }
 
-// The hub's backdrop: the picture (current GIF frame) dimmed so a name reads over it, or the logo faintly; and its ring.
-void DrawHubBack() {
+// Create the reusable glass gradient brushes once per accent/render-target (zero per-frame allocations).
+void EnsureBrushes() {
+  auto makeLin = [&](float y0, float y1, const D2D1_GRADIENT_STOP* st, UINT n, ComPtr<ID2D1LinearGradientBrush>& out) {
+    if (out) return;
+    ComPtr<ID2D1GradientStopCollection> sc;
+    if (SUCCEEDED(S.rt->CreateGradientStopCollection(st, n, &sc)))
+      S.rt->CreateLinearGradientBrush(LinearGradientBrushProperties(Point2F(0, y0), Point2F(0, y1)), sc.Get(), &out);
+  };
+  D2D1_GRADIENT_STOP restSt[] = {{0, ColorF(C_SLICE_TOP, 0.94f)}, {1, ColorF(C_SLICE_BOT, 0.96f)}};
+  makeLin(-R_OUT, R_OUT, restSt, 2, S.restFillBrush);
+  D2D1_GRADIENT_STOP subSt[] = {{0, ColorF(C_SUB_TOP, 0.95f)}, {1, ColorF(C_SUB_BOT, 0.97f)}};
+  makeLin(-R_SUB_OUT, R_SUB_OUT, subSt, 2, S.subFillBrush);
+  D2D1_GRADIENT_STOP actSt[] = {{0, ColorF(C_ACTIVE_TOP, 0.94f)}, {1, ColorF(C_ACTIVE_BOT, 0.96f)}};
+  makeLin(-R_OUT, R_OUT, actSt, 2, S.activeFillBrush);
+  D2D1_GRADIENT_STOP bevSt[] = {{0, ColorF(0xFFFFFF, 0.22f)}, {0.5f, ColorF(0xFFFFFF, 0.10f)}, {1, ColorF(0xFFFFFF, 0.05f)}};
+  makeLin(-R_SUB_OUT, R_SUB_OUT, bevSt, 3, S.bevelBrush);
+  if (!S.hubVigBrush) {
+    D2D1_GRADIENT_STOP vigSt[] = {{0, ColorF(0x0E0E13, 0.42f)}, {1, ColorF(0x08080B, 0.88f)}};
+    ComPtr<ID2D1GradientStopCollection> sc;
+    if (SUCCEEDED(S.rt->CreateGradientStopCollection(vigSt, 2, &sc)))
+      S.rt->CreateRadialGradientBrush(RadialGradientBrushProperties(Point2F(0, -6), Point2F(0, 0), R_HUB, R_HUB),
+                                      sc.Get(), &S.hubVigBrush);
+  }
+  if (!S.wheelShadowBrush) {
+    // Smooth band-free Gaussian-style radial drop shadow: flat plateau inside R_OUT (keeps COPY-mode slice
+    // erasure 100% seamless) then feathers smoothly to 0 over 24 logical px outside the wheel.
+    const float rSh = R_OUT + 24.f, flat = R_OUT / rSh;
+    D2D1_GRADIENT_STOP shSt[] = {
+        {0.00f, ColorF(0x000000, 0.40f)},
+        {flat,  ColorF(0x000000, 0.40f)},
+        {flat + (1 - flat) * 0.22f, ColorF(0x000000, 0.28f)},
+        {flat + (1 - flat) * 0.45f, ColorF(0x000000, 0.15f)},
+        {flat + (1 - flat) * 0.68f, ColorF(0x000000, 0.06f)},
+        {flat + (1 - flat) * 0.86f, ColorF(0x000000, 0.015f)},
+        {1.00f, ColorF(0x000000, 0.00f)},
+    };
+    ComPtr<ID2D1GradientStopCollection> sc;
+    if (SUCCEEDED(S.rt->CreateGradientStopCollection(shSt, 7, &sc)))
+      S.rt->CreateRadialGradientBrush(RadialGradientBrushProperties(Point2F(0, 0), Point2F(0, 0), rSh, rSh),
+                                      sc.Get(), &S.wheelShadowBrush);
+  }
+  if (!S.hubShadowBrush) {
+    const float rSh = R_HUB + 14.f, flat = (R_HUB - 2.f) / rSh;
+    D2D1_GRADIENT_STOP hSt[] = {
+        {0.00f, ColorF(0x000000, 0.42f)},
+        {flat,  ColorF(0x000000, 0.36f)},
+        {flat + (1 - flat) * 0.38f, ColorF(0x000000, 0.16f)},
+        {flat + (1 - flat) * 0.72f, ColorF(0x000000, 0.04f)},
+        {1.00f, ColorF(0x000000, 0.00f)},
+    };
+    ComPtr<ID2D1GradientStopCollection> sc;
+    if (SUCCEEDED(S.rt->CreateGradientStopCollection(hSt, 5, &sc)))
+      S.rt->CreateRadialGradientBrush(RadialGradientBrushProperties(Point2F(0, 2), Point2F(0, 0), rSh, rSh),
+                                      sc.Get(), &S.hubShadowBrush);
+  }
+}
+
+// Soft band-free drop shadow behind a rounded rect (fast in software D2D, no blur effect overhead).
+void SoftRectShadow(const D2D1_RECT_F& r, float rx, float alpha = 1.f) {
+  if (alpha <= 0.02f) return;
+  static const float kPad[] = {9, 7, 5, 3, 1.5f};
+  static const float kDy[]  = {6, 4.5f, 3.2f, 2, 1};
+  static const float kA[]   = {0.035f, 0.055f, 0.075f, 0.095f, 0.11f};
+  for (int i = 0; i < 5; i++) {
+    float p = kPad[i], dy = kDy[i];
+    S.cur->FillRoundedRectangle(RoundedRect(RectF(r.left - p, r.top - p + dy, r.right + p, r.bottom + p + dy),
+                                            rx + p * 0.55f, rx + p * 0.55f),
+                                Brush(0x000000, kA[i] * alpha));
+  }
+}
+
+// The hub's backdrop: floating elevated circle with silky radial shadow, picture/logo with subtle radial vignette,
+// and delicate double-hairline bezel.
+void DrawHubBack(float alpha = 1.f) {
+  if (alpha <= 0.01f) return;
   ID2D1RenderTarget* rt = S.cur;
-  rt->FillEllipse(Ellipse(Point2F(), R_HUB, R_HUB), Brush(C_HUB));
+  if (S.hubShadowBrush) {
+    S.hubShadowBrush->SetOpacity(alpha);
+    rt->FillEllipse(Ellipse(Point2F(0, 2), R_HUB + 14.f, R_HUB + 14.f), S.hubShadowBrush.Get());
+  }
+  rt->FillEllipse(Ellipse(Point2F(), R_HUB, R_HUB), Brush(C_HUB, alpha));
   if (!S.frames.empty()) {  // profile-picture style: cover-fit, cropped to the hub circle
     ID2D1Bitmap* pic = S.frames[S.frame].Get();
     D2D1_SIZE_F z = pic->GetSize();
@@ -1030,7 +901,6 @@ void DrawHubBack() {
     D2D1_MATRIX_3X2_F m = Matrix3x2F::Translation(-z.width / 2, -z.height / 2) * Matrix3x2F::Scale(f, f);
     ComPtr<ID2D1BitmapBrush1> hq;
     ComPtr<ID2D1BitmapBrush> pb;
-    // GIF frames are already hub-sized: linear is enough and much cheaper per frame than HQ cubic.
     D2D1_BITMAP_BRUSH_PROPERTIES1 bp = BitmapBrushProperties1(
         D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP,
         S.frames.size() > 1 ? D2D1_INTERPOLATION_MODE_LINEAR : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
@@ -1040,15 +910,37 @@ void DrawHubBack() {
     else rt->CreateBitmapBrush(pic, &pb);
     if (pb) {
       pb->SetTransform(m);
+      pb->SetOpacity(alpha);
       rt->FillEllipse(Ellipse(Point2F(), R_HUB, R_HUB), pb.Get());
     }
-    rt->FillEllipse(Ellipse(Point2F(), R_HUB, R_HUB), Brush(0, 0.55f));
+    if (S.hubVigBrush) {
+      S.hubVigBrush->SetOpacity(alpha);
+      rt->FillEllipse(Ellipse(Point2F(), R_HUB, R_HUB), S.hubVigBrush.Get());
+    } else rt->FillEllipse(Ellipse(Point2F(), R_HUB, R_HUB), Brush(0, 0.55f * alpha));
   } else if (S.logo) {
     D2D1_SIZE_F z = S.logo->GetSize();
     float f = LOGO_BOX / std::max(z.width, z.height), w = z.width * f, h = z.height * f;
-    rt->DrawBitmap(S.logo.Get(), RectF(-w / 2, -h / 2, w / 2, h / 2), 0.22f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+    rt->DrawBitmap(S.logo.Get(), RectF(-w / 2, -h / 2, w / 2, h / 2), 0.28f * alpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+    if (S.hubVigBrush) {
+      S.hubVigBrush->SetOpacity(0.55f * alpha);
+      rt->FillEllipse(Ellipse(Point2F(), R_HUB, R_HUB), S.hubVigBrush.Get());
+    }
   }
-  rt->DrawEllipse(Ellipse(Point2F(), R_HUBRING, R_HUBRING), Brush(C_HUBRING), HUBRING_W);
+  // Double-hairline bezel: 1px inner specular white + 1.4px soft accent outer ring
+  if (S.bevelBrush) {
+    S.bevelBrush->SetOpacity(alpha);
+    rt->DrawEllipse(Ellipse(Point2F(), R_HUB, R_HUB), S.bevelBrush.Get(), 1.2f);
+  }
+  rt->DrawEllipse(Ellipse(Point2F(), R_HUBRING, R_HUBRING), Brush(C_HUBRING, 0.35f * alpha), HUBRING_W);
+}
+
+// Glowing directional indicator arc on the hub's outer rim pointing toward the hovered slice.
+void DrawHubPointer(float alpha = 1.f) {
+  if (S.ptrAlpha <= 0.02f || alpha <= 0.01f) return;
+  float pa = S.ptrAlpha * alpha;
+  ComPtr<ID2D1PathGeometry> arc = Arc(S.ptrAngle - 0.34f, S.ptrAngle + 0.34f, R_HUBRING);
+  S.cur->DrawGeometry(arc.Get(), Brush(C_ACTIVE, 0.28f * pa), 6.5f, S.roundCap.Get());
+  S.cur->DrawGeometry(arc.Get(), Brush(C_ACTIVE_BRIGHT, pa), 2.8f, S.roundCap.Get());
 }
 
 // The hovered tool's id: an outer-ring tool, or a tool-less slice; null if none.
@@ -1097,65 +989,94 @@ const std::vector<config::Key>* HoveredCurve() {
   return ok ? &keys : nullptr;
 }
 
-// Ease preview in the hub: the graph (fitted to its value range, so overshoots show), handles on a two-key ease, a
-// dot playing it on a loop and a bar moving with the value.
-void DrawEaseGraph(const std::vector<config::Key>& k, double now) {
+// Ease preview in the hub: subtle grid, translucent accent fill under the curve, handles on a two-key ease,
+// glowing playhead dot and rounded progress track.
+void DrawEaseGraph(const std::vector<config::Key>& k, double now, float alpha = 1.f) {
+  if (alpha <= 0.01f) return;
   ID2D1RenderTarget* rt = S.cur;
-  rt->FillEllipse(Ellipse(Point2F(), R_HUB - 1, R_HUB - 1), Brush(C_HUB, 0.85f));  // the picture steps back
+  rt->FillEllipse(Ellipse(Point2F(), R_HUB - 1, R_HUB - 1), Brush(C_HUB, 0.88f * alpha));  // the picture steps back
   float lo = 0, hi = 1;
   for (int i = 0; i <= 40; i++) {  // sampled: the curve may swing past its keys between them
     float v = EaseAt(k, i / 40.f);
     lo = std::min(lo, v), hi = std::max(hi, v);
   }
-  const float L = -44, R = 44, B = 16, T = -38;
+  const float L = -43, R = 43, B = 15, T = -37;
   auto P = [&](float x, float y) { return Point2F(L + (R - L) * x, B + (T - B) * (y - lo) / (hi - lo)); };
-  rt->DrawLine(P(0, 0), P(1, 0), Brush(0xFFFFFF, 0.12f), 1);
-  rt->DrawLine(P(0, 1), P(1, 1), Brush(0xFFFFFF, 0.12f), 1);
-  ComPtr<ID2D1PathGeometry> g;
-  ComPtr<ID2D1GeometrySink> sk;
+  // Subtle graph grid
+  rt->DrawLine(P(0, 0), P(1, 0), Brush(0xFFFFFF, 0.14f * alpha), 1);
+  rt->DrawLine(P(0, 1), P(1, 1), Brush(0xFFFFFF, 0.14f * alpha), 1);
+  rt->DrawLine(P(0.5f, 0), P(0.5f, 1), Brush(0xFFFFFF, 0.06f * alpha), 1);
+  rt->DrawLine(P(0, 0.5f), P(1, 0.5f), Brush(0xFFFFFF, 0.06f * alpha), 1);
+  // Build stroke geometry and filled area under the curve
+  ComPtr<ID2D1PathGeometry> g, area;
+  ComPtr<ID2D1GeometrySink> sk, ask;
   S.d2d->CreatePathGeometry(&g);
+  S.d2d->CreatePathGeometry(&area);
   g->Open(&sk);
-  sk->BeginFigure(P(k[0].t, k[0].v), D2D1_FIGURE_BEGIN_HOLLOW);
+  area->Open(&ask);
+  D2D1_POINT_2F p0 = P(k[0].t, k[0].v);
+  sk->BeginFigure(p0, D2D1_FIGURE_BEGIN_HOLLOW);
+  ask->BeginFigure(P(k[0].t, 0), D2D1_FIGURE_BEGIN_FILLED);
+  ask->AddLine(p0);
   for (size_t i = 0; i + 1 < k.size(); i++) {
     if (k[i].outType == 2) {
-      sk->AddLine(P(k[i + 1].t, k[i].v)), sk->AddLine(P(k[i + 1].t, k[i + 1].v));
+      D2D1_POINT_2F a = P(k[i + 1].t, k[i].v), b = P(k[i + 1].t, k[i + 1].v);
+      sk->AddLine(a), sk->AddLine(b);
+      ask->AddLine(a), ask->AddLine(b);
       continue;
     }
     D2D1_POINT_2F p[4];
     Segment(k[i], k[i + 1], p);
-    sk->AddBezier(BezierSegment(P(p[1].x, p[1].y), P(p[2].x, p[2].y), P(p[3].x, p[3].y)));
-    if (k.size() == 2) {  // a single curve: show its handles, like a graph editor
-      rt->DrawLine(P(p[0].x, p[0].y), P(p[1].x, p[1].y), Brush(C_ACTIVE, 0.8f), 1.5f);
-      rt->DrawLine(P(p[3].x, p[3].y), P(p[2].x, p[2].y), Brush(C_ACTIVE, 0.8f), 1.5f);
-      rt->FillEllipse(Ellipse(P(p[1].x, p[1].y), 3.5f, 3.5f), Brush(C_ACTIVE));
-      rt->FillEllipse(Ellipse(P(p[2].x, p[2].y), 3.5f, 3.5f), Brush(C_ACTIVE));
-    }
+    D2D1_BEZIER_SEGMENT bz = BezierSegment(P(p[1].x, p[1].y), P(p[2].x, p[2].y), P(p[3].x, p[3].y));
+    sk->AddBezier(bz);
+    ask->AddBezier(bz);
   }
   sk->EndFigure(D2D1_FIGURE_END_OPEN);
   sk->Close();
-  rt->DrawGeometry(g.Get(), Brush(0xFFFFFF), 2.5f);
-  for (size_t i = 1; i + 1 < k.size(); i++) rt->FillEllipse(Ellipse(P(k[i].t, k[i].v), 2.5f, 2.5f), Brush(0xFFFFFF));
-  // ponytail: preview loops 1 s of motion + 0.4 s rest; tie it to the real key spacing if that's ever wanted.
+  ask->AddLine(P(k.back().t, 0));
+  ask->EndFigure(D2D1_FIGURE_END_CLOSED);
+  ask->Close();
+  rt->FillGeometry(area.Get(), Brush(C_ACTIVE, 0.14f * alpha));
+  if (k.size() == 2 && k[0].outType != 2) {  // a single curve: show its handles, like a graph editor
+    D2D1_POINT_2F p[4];
+    Segment(k[0], k[1], p);
+    rt->DrawLine(P(p[0].x, p[0].y), P(p[1].x, p[1].y), Brush(C_ACTIVE_BRIGHT, 0.78f * alpha), 1.4f);
+    rt->DrawLine(P(p[3].x, p[3].y), P(p[2].x, p[2].y), Brush(C_ACTIVE_BRIGHT, 0.78f * alpha), 1.4f);
+    rt->FillEllipse(Ellipse(P(p[1].x, p[1].y), 3.2f, 3.2f), Brush(C_ACTIVE_BRIGHT, alpha));
+    rt->FillEllipse(Ellipse(P(p[2].x, p[2].y), 3.2f, 3.2f), Brush(C_ACTIVE_BRIGHT, alpha));
+  }
+  rt->DrawGeometry(g.Get(), Brush(0xFFFFFF, alpha), 2.3f, S.roundCap.Get());
+  for (size_t i = 1; i + 1 < k.size(); i++) rt->FillEllipse(Ellipse(P(k[i].t, k[i].v), 2.3f, 2.3f), Brush(0xFFFFFF, alpha));
   float x = Clamp01((float)fmod((now - S.itemAt) / 1000.0, 1.4)), y = EaseAt(k, x);
-  rt->FillEllipse(Ellipse(P(x, y), 4.5f, 4.5f), Brush(0xFFFFFF));
-  rt->DrawLine(Point2F(-30, 50), Point2F(30, 50), Brush(0xFFFFFF, 0.18f), 2);
-  rt->FillEllipse(Ellipse(Point2F(-30 + 60 * std::max(-0.2f, std::min(1.2f, y)), 50), 4, 4), Brush(C_ACTIVE));
+  D2D1_POINT_2F dot = P(x, y);
+  rt->FillEllipse(Ellipse(dot, 7.5f, 7.5f), Brush(C_ACTIVE, 0.30f * alpha));
+  rt->FillEllipse(Ellipse(dot, 4.0f, 4.0f), Brush(0xFFFFFF, alpha));
+  float py = 49, px = -30 + 60 * std::max(-0.2f, std::min(1.2f, y));
+  rt->DrawLine(Point2F(-30, py), Point2F(30, py), Brush(0xFFFFFF, 0.16f * alpha), 2.2f, S.roundCap.Get());
+  rt->DrawLine(Point2F(-30, py), Point2F(std::max(-30.f, std::min(30.f, px)), py), Brush(C_ACTIVE_BRIGHT, 0.75f * alpha),
+               2.2f, S.roundCap.Get());
+  rt->FillEllipse(Ellipse(Point2F(px, py), 3.8f, 3.8f), Brush(0xFFFFFF, alpha));
   const Slice& sl = S.wheel->slices[S.slice];
-  Text(sl.count ? sl.items[S.item].label : sl.label, S.fBub.Get(), 0, 33, 64, 0xE4E4EA);
+  Text(sl.count ? sl.items[S.item].label : sl.label, S.fBub.Get(), 0, 32, 64, 0xE6E6EE, alpha);
 }
 
 // The hub's words: the context's name, or the hovered slice's ("← Create" when its tools are out: back to the wheel);
 // over an ease tool, its curve instead.
-void DrawHubLabel(double now) {
-  if (const std::vector<config::Key>* k = HoveredCurve()) return DrawEaseGraph(*k, now);
+void DrawHubLabel(double now, float alpha = 1.f) {
+  if (const std::vector<config::Key>* k = HoveredCurve()) return DrawEaseGraph(*k, now, alpha);
   if (S.slice >= 0 && S.wheel->slices[S.slice].count) {
-    Text(L"←", S.fBub.Get(), 0, -17, 30, 0xB4B4BC);
-    Text(S.wheel->slices[S.slice].label, S.fHub.Get(), 0, 6, 70, 0xFFFFFF);
-  } else Text(S.slice >= 0 ? S.wheel->slices[S.slice].label : S.ctx.name, S.fHub.Get(), 0, 0, 70, 0xFFFFFF);
+    Text(L"←", S.fBub.Get(), 0, -19, 30, 0xC6C6D4, alpha);
+    Text(S.wheel->slices[S.slice].label, S.fHub.Get(), 0, 6, 70, 0xFFFFFF, alpha);
+  } else Text(S.slice >= 0 ? S.wheel->slices[S.slice].label : S.ctx.name, S.fHub.Get(), 0, 0, 70, 0xFFFFFF, alpha);
 }
 
-// Opacity and outward slide of tool j while the current slice's tools unfold (staggered).
-float SubReveal(int j, double now) { return EaseOut((float)((now - S.subAt - j * T_SUB_STAGGER) / T_SUB)); }
+// Progress 0..1 of tool j while the current slice's tools unfold (respects animSpeed & animStagger).
+float SubProgress(int j, double now) {
+  float d = Dur(T_SUB);
+  if (d <= 0.f) return 1.f;
+  float st = S.animStagger ? Dur(T_SUB_STAGGER) : 0.f;
+  return Clamp01((float)((now - S.subAt - j * st) / d));
+}
 
 void DrawTools(double now) {
   ID2D1RenderTarget* rt = S.cur;
@@ -1163,53 +1084,77 @@ void DrawTools(double now) {
   if (!sl.count) return;
   D2D1_MATRIX_3X2_F base;
   rt->GetTransform(&base);
-  if (!S.layer) rt->CreateLayer(nullptr, &S.layer);
-  auto fade = [&](float t, const D2D1_RECT_F& bounds) {
-    if (t < 1 && S.layer) rt->PushLayer(LayerParameters(bounds, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                                                        IdentityMatrix(), t), S.layer.Get());
-  };
   if (sl.grid) {
-    float t = SubReveal(0, now);
+    float u = SubProgress(0, now);
+    if (u <= 0) return;
+    float alpha = EaseOut(std::min(1.f, u * 1.4f)), pop = 0.90f + 0.10f * Bounce(u, 0.85f);
     D2D1_POINT_2F pc = PanelCenter(S.wheel, S.slice);
+    rt->SetTransform(Matrix3x2F::Scale(pop, pop, pc) * base);
     D2D1_RECT_F box = RectF(pc.x - PANEL / 2, pc.y - PANEL / 2, pc.x + PANEL / 2, pc.y + PANEL / 2);
-    fade(t, box);
-    D2D1_ROUNDED_RECT panel = RoundedRect(box, 14, 14);
-    rt->FillRoundedRectangle(panel, Brush(C_PANEL));
-    rt->DrawRoundedRectangle(panel, Brush(C_PANELLINE), 1.5f);
+    SoftRectShadow(box, 18, alpha);
+    D2D1_ROUNDED_RECT panel = RoundedRect(box, 18, 18);
+    rt->FillRoundedRectangle(panel, Brush(C_PANEL, 0.96f * alpha));
+    if (S.bevelBrush) {
+      S.bevelBrush->SetOpacity(alpha);
+      rt->DrawRoundedRectangle(panel, S.bevelBrush.Get(), 1.2f);
+    }
     for (int j = 0; j < sl.count; j++) {
       D2D1_POINT_2F c = TileCenter(S.slice, j);
       bool on = j == S.item;
-      D2D1_ROUNDED_RECT tile = RoundedRect(RectF(c.x - TILE / 2, c.y - TILE / 2, c.x + TILE / 2, c.y + TILE / 2), 10, 10);
-      rt->FillRoundedRectangle(tile, Brush(on ? C_ACTIVE : C_BUB));
-      rt->DrawRoundedRectangle(tile, Brush(C_BUBLINE), 2);
-      Icon(sl.items[j].icon, c.x, c.y, 20, on && DARK_ON_ACTIVE);
+      D2D1_RECT_F tr = RectF(c.x - TILE / 2, c.y - TILE / 2, c.x + TILE / 2, c.y + TILE / 2);
+      D2D1_ROUNDED_RECT tile = RoundedRect(tr, 11, 11);
+      if (on) {
+        rt->DrawRoundedRectangle(tile, Brush(C_ACTIVE, 0.22f * alpha), 5.0f);
+        if (S.activeFillBrush) {
+          S.activeFillBrush->SetOpacity(alpha);
+          rt->FillRoundedRectangle(tile, S.activeFillBrush.Get());
+        } else rt->FillRoundedRectangle(tile, Brush(C_ACTIVE_TOP, 0.9f * alpha));
+        rt->DrawRoundedRectangle(tile, Brush(C_ACTIVE_BRIGHT, alpha), 1.65f);
+      } else {
+        rt->FillRoundedRectangle(tile, Brush(0xFFFFFF, 0.05f * alpha));
+        rt->DrawRoundedRectangle(tile, Brush(0xFFFFFF, 0.10f * alpha), 1.0f);
+      }
+      Icon(sl.items[j].icon, c.x, c.y, 20, false, alpha);
     }
-    if (t < 1 && S.layer) rt->PopLayer();
+    rt->SetTransform(base);
     return;
   }
   const SliceGeo& g = S.geo[S.slice];
-  float tb = SubReveal(0, now);
-  D2D1_RECT_F bb{};
-  g.band->GetBounds(nullptr, &bb);
-  fade(tb, bb);
-  rt->FillGeometry(g.band.Get(), Brush(C_BORDER));
-  if (tb < 1 && S.layer) rt->PopLayer();
   float rc = (R_SUB_IN + R_SUB_OUT) / 2;
   for (int j = 0; j < sl.count; j++) {
-    float t = SubReveal(j, now);
-    if (t <= 0) continue;
+    float u = SubProgress(j, now);
+    if (u <= 0) continue;
+    float alpha = EaseOut(std::min(1.f, u * 1.45f)), slide = Bounce(u, 0.8f);
     float a = SubAngle(S.slice, j);
-    D2D1_POINT_2F off = Polar(-16 * (1 - t), a);  // slides out from the wheel as it appears
-    rt->SetTransform(Matrix3x2F::Translation(off.x, off.y) * base);
-    D2D1_RECT_F ib{};
-    g.sub[j]->GetBounds(nullptr, &ib);
-    fade(t, ib);
     bool on = j == S.item;
-    rt->FillGeometry(g.sub[j].Get(), Brush(on ? C_ACTIVE : C_SUB));
+    D2D1_POINT_2F off = Polar(-14.f * (1.f - slide) + (on ? SUB_LIFT : 0.f), a);
+    rt->SetTransform(Matrix3x2F::Translation(off.x, off.y) * base);
+    // Soft floating petal shadow (cheap 2-step offset fill, zero blur overhead)
+    rt->SetTransform(Matrix3x2F::Translation(off.x, off.y + 4.f) * base);
+    rt->FillGeometry(g.sub[j].Get(), Brush(0x000000, 0.24f * alpha));
+    rt->SetTransform(Matrix3x2F::Translation(off.x, off.y) * base);
+    if (on) {
+      rt->DrawGeometry(g.sub[j].Get(), Brush(C_ACTIVE, 0.20f * alpha), 5.5f);
+      if (S.activeFillBrush) {
+        S.activeFillBrush->SetOpacity(alpha);
+        rt->FillGeometry(g.sub[j].Get(), S.activeFillBrush.Get());
+      } else rt->FillGeometry(g.sub[j].Get(), Brush(C_ACTIVE_TOP, 0.9f * alpha));
+      rt->DrawGeometry(g.sub[j].Get(), Brush(C_ACTIVE_BRIGHT, alpha), 1.7f);
+    } else {
+      if (S.subFillBrush) {
+        S.subFillBrush->SetOpacity(alpha);
+        rt->FillGeometry(g.sub[j].Get(), S.subFillBrush.Get());
+      } else rt->FillGeometry(g.sub[j].Get(), Brush(C_SUB_TOP, 0.91f * alpha));
+      if (S.bevelBrush) {
+        S.bevelBrush->SetOpacity(alpha);
+        rt->DrawGeometry(g.sub[j].Get(), S.bevelBrush.Get(), 1.15f);
+      }
+    }
     D2D1_POINT_2F c = Polar(rc, a);
-    Icon(sl.items[j].icon, c.x, c.y - 11, 20, on && DARK_ON_ACTIVE);
-    Text(sl.items[j].label, S.fBub.Get(), c.x, c.y + 13, 42, on ? C_DARK : C_TEXT);
-    if (t < 1 && S.layer) rt->PopLayer();
+    Icon(sl.items[j].icon, c.x, c.y - 10.5f, 20, false, alpha);
+    if (g.subLabel[j])
+      rt->DrawTextLayout(Point2F(c.x - 44, c.y + 1.5f), g.subLabel[j].Get(), Brush(on ? 0xFFFFFF : C_TEXT, alpha),
+                         D2D1_DRAW_TEXT_OPTIONS_CLIP);
     rt->SetTransform(base);
   }
 }
@@ -1220,9 +1165,9 @@ bool Reaches(float b0, float b1, float dir, float cone) {
   return hi >= -cone && lo <= cone;
 }
 
-// The hint under the wheel: the hovered tool's description, else what is selected ("2 text layers"). It moves above
-// the wheel when the open tools hang down where it would be.
-void DrawPill() {
+// The hint under the wheel: floating smoked-glass pill with a glowing accent dot when showing a tool tip.
+void DrawPill(float alpha = 1.f) {
+  if (alpha <= 0.01f) return;
   const wchar_t* tip = nullptr;
   bool above = false;
   if (S.slice >= 0) {
@@ -1237,101 +1182,197 @@ void DrawPill() {
   const wchar_t* s = tip ? tip : S.ctx.detail;
   UINT32 n = (UINT32)wcslen(s);
   if (!n) return;
+  float dotPad = tip ? 14.f : 0.f;
   ComPtr<IDWriteTextLayout> tl;
-  if (FAILED(S.dw->CreateTextLayout(s, n, S.fPill.Get(), PILL_MAXW - 28, PILL_H, &tl))) return;
+  if (FAILED(S.dw->CreateTextLayout(s, n, S.fPill.Get(), PILL_MAXW - 32 - dotPad, PILL_H, &tl))) return;
   DWRITE_TEXT_METRICS m{};
   tl->GetMetrics(&m);
-  float w = std::min(PILL_MAXW, m.width + 28), y = above ? -PILL_Y : PILL_Y;
-  D2D1_ROUNDED_RECT r = RoundedRect(RectF(-w / 2, y - PILL_H / 2, w / 2, y + PILL_H / 2), PILL_H / 2, PILL_H / 2);
-  S.cur->FillRoundedRectangle(r, Brush(0x17171B, 0.94f));
-  S.cur->DrawRoundedRectangle(r, Brush(tip ? C_PANELLINE : 0x34343B), 1.2f);
-  S.cur->DrawTextLayout(Point2F(-(PILL_MAXW - 28) / 2, y - PILL_H / 2), tl.Get(), Brush(tip ? C_TEXT : 0xA8A8B2),
-                       D2D1_DRAW_TEXT_OPTIONS_CLIP);
+  float w = std::min(PILL_MAXW, m.width + 32 + dotPad), y = above ? -PILL_Y : PILL_Y;
+  D2D1_RECT_F box = RectF(-w / 2, y - PILL_H / 2, w / 2, y + PILL_H / 2);
+  SoftRectShadow(box, PILL_H / 2, alpha * 0.85f);
+  D2D1_ROUNDED_RECT r = RoundedRect(box, PILL_H / 2, PILL_H / 2);
+  S.cur->FillRoundedRectangle(r, Brush(C_PANEL, 0.96f * alpha));
+  if (tip) S.cur->DrawRoundedRectangle(r, Brush(C_ACTIVE_BRIGHT, 0.42f * alpha), 1.15f);
+  else if (S.bevelBrush) {
+    S.bevelBrush->SetOpacity(alpha);
+    S.cur->DrawRoundedRectangle(r, S.bevelBrush.Get(), 1.1f);
+  }
+  if (tip) {
+    float dx = -w / 2 + 16;
+    S.cur->FillEllipse(Ellipse(Point2F(dx, y), 6.0f, 6.0f), Brush(C_ACTIVE, 0.28f * alpha));
+    S.cur->FillEllipse(Ellipse(Point2F(dx, y), 3.1f, 3.1f), Brush(C_ACTIVE_BRIGHT, alpha));
+  }
+  S.cur->DrawTextLayout(Point2F(-(PILL_MAXW - 32 - dotPad) / 2 + dotPad * 0.4f, y - PILL_H / 2), tl.Get(),
+                       Brush(tip ? C_TEXT : C_MUTED, alpha), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
-float OpenScale(double now) { return 0.86f + 0.14f * EaseOut((float)((now - S.openAt) / T_OPEN)); }
 bool Animated() { return S.frames.size() > 1; }  // GIF hub: its frames are drawn live, not cached in the base
 
-// One slice's fill (and its rim, fading out as it lights up), in the wheel's logical space.
-bool DarkOn(UINT32 c) {
-  return (0.2126f * ((c >> 16) & 0xFF) + 0.7152f * ((c >> 8) & 0xFF) + 0.0722f * (c & 0xFF)) / 255 > 0.42f;
-}
-
-void DrawSlice(int i, float t) {
+// One rounded smoked-glass slice with smooth radial hover lift, luminous accent glass fill, 1px specular bevel,
+// and optional entrance alpha.
+void DrawSlice(int i, float level, float alpha = 1.f) {
+  if (alpha <= 0.01f) return;
   ID2D1RenderTarget* rt = S.cur;
   const Slice& sl = S.wheel->slices[i];
-  UINT32 on = C_ACTIVE;
-  rt->FillGeometry((t >= 0.5f ? S.geo[i].active : S.geo[i].rest).Get(), Brush(Mix(C_SLICE, on, t)));
-  if (t < 1 && S.rimBrush) {
-    S.rimBrush->SetOpacity(1 - t);
-    rt->DrawGeometry(S.geo[i].rim.Get(), S.rimBrush.Get(), RIM_W);
+  const SliceGeo& g = S.geo[i];
+  float t = EaseOut(level);
+  D2D1_MATRIX_3X2_F prev;
+  rt->GetTransform(&prev);
+  if (t > 0.001f) {
+    D2D1_POINT_2F lift = Polar(SLICE_LIFT * t, SliceAngle(i));
+    rt->SetTransform(Matrix3x2F::Translation(lift.x, lift.y) * prev);
   }
+  ID2D1PathGeometry* geo = g.wedge.Get();
+  // Soft outer luminous glow on hover (single fast stroke, no round-cap tessellation on closed smooth wedge)
+  if (t > 0.02f) rt->DrawGeometry(geo, Brush(C_ACTIVE, 0.22f * t * alpha), 6.0f);
+  // Rest smoked obsidian glass fill
+  if (t < 0.99f && S.restFillBrush) {
+    S.restFillBrush->SetOpacity((1.f - 0.55f * t) * alpha);
+    rt->FillGeometry(geo, S.restFillBrush.Get());
+  }
+  // Luminous accent glass fill
+  if (t > 0.01f && S.activeFillBrush) {
+    S.activeFillBrush->SetOpacity(t * alpha);
+    rt->FillGeometry(geo, S.activeFillBrush.Get());
+  }
+  // 1px specular glass bevel at rest, transitioning to crisp luminous accent rim on hover
+  if (t < 0.99f && S.bevelBrush) {
+    S.bevelBrush->SetOpacity((1.f - t) * alpha);
+    rt->DrawGeometry(geo, S.bevelBrush.Get(), 1.15f);
+  }
+  if (t > 0.01f) rt->DrawGeometry(geo, Brush(C_ACTIVE_BRIGHT, t * alpha), 1.75f);
+
   D2D1_POINT_2F c = Polar(R_CONTENT, SliceAngle(i));
-  float half = std::min(64.f, R_CONTENT * sinf(SliceAng(S.wheel) / 2) - 3);  // fits the slice's width there
-  UINT32 ink = Mix(C_TEXT, DarkOn(on) ? 0x0A0A0A : 0xFFFFFF, t);
-  if (sl.icon) Icon(sl.icon, c.x, c.y, 34, t >= 0.5f && DarkOn(on));  // an ease: just its graph (the hub names it)
-  else Text(sl.label, half < 50 ? S.fBub.Get() : S.fSlice.Get(), c.x, c.y, half, ink);
+  UINT32 ink = Mix(C_TEXT, 0xFFFFFF, t);
+  if (sl.icon) Icon(sl.icon, c.x, c.y, 34, false, alpha);  // an ease: just its curve (the hub names it)
+  else if (g.label)
+    rt->DrawTextLayout(Point2F(c.x - g.labelHalf, c.y - 12), g.label.Get(), Brush(ink, alpha),
+                       D2D1_DRAW_TEXT_OPTIONS_CLIP);
+  rt->SetTransform(prev);
 }
 
 D2D1_MATRIX_3X2_F WheelSpace(float k) { return Matrix3x2F::Scale(k, k) * Matrix3x2F::Translation(S.cx, S.cy); }
 
-// The wheel with nothing hovered, into S.base (same pixel size as the window surface).
+// Draw the silky, band-free radial drop shadow behind the floating wheel (no heavy outer border circle).
+void DrawBackingHalo(ID2D1RenderTarget* rt, float alpha = 1.f) {
+  if (alpha <= 0.01f || !S.wheelShadowBrush) return;
+  S.wheelShadowBrush->SetOpacity(alpha);
+  rt->FillEllipse(Ellipse(Point2F(), R_OUT + 24.f, R_OUT + 24.f), S.wheelShadowBrush.Get());
+}
+
+// Exact straight RGBA of the shadow gradient plateau inside R_IN..R_OUT (rgba(0,0,0,0.40)), used in COPY blend
+// mode to cleanly erase a single resting slice from S.base before drawing its lifted active state.
+D2D1_COLOR_F BackingInteriorColor() { return ColorF(0.f, 0.f, 0.f, 0.40f); }
+
+// The wheel at rest (shadow, halo, all resting slices, static hub), drawn once per wheel/scale/accent into S.base
+// so steady-state frames only copy S.base and repaint what actually moves.
 void BuildBase() {
   S.baseOk = false;
+  EnsureBrushes();
   if (!S.base && FAILED(S.rt->CreateCompatibleRenderTarget(SizeF((float)S.w, (float)S.h), &S.base))) return;
-  if (!S.rimBrush) {
-    D2D1_GRADIENT_STOP stops[] = {{0, ColorF(C_ACTIVE)}, {0.5f, ColorF(Shade(C_ACTIVE, 0.55f))},
-                                  {1, ColorF(Shade(C_ACTIVE, 0.28f))}};
-    ComPtr<ID2D1GradientStopCollection> sc;
-    S.rt->CreateGradientStopCollection(stops, 3, &sc);
-    if (sc) S.rt->CreateLinearGradientBrush(LinearGradientBrushProperties(Point2F(0, -R_RIM), Point2F(0, R_RIM)),
-                                            sc.Get(), &S.rimBrush);
-  }
   S.cur = S.base.Get();
   S.base->BeginDraw();
   S.base->SetTransform(Matrix3x2F::Identity());
   S.base->Clear(ColorF(0, 0));
   S.base->SetTransform(WheelSpace(S.k));
-  S.base->FillEllipse(Ellipse(Point2F(), R_BORDER, R_BORDER), Brush(C_BORDER));
+  DrawBackingHalo(S.base.Get(), 1.f);
   for (int i = 0; i < S.wheel->count; i++) DrawSlice(i, 0);
-  if (!Animated()) DrawHubBack();
+  if (!Animated()) DrawHubBack(1.f);
   S.baseOk = SUCCEEDED(S.base->EndDraw());
   S.cur = S.rt.Get();
 }
 
 void Draw(double now) {
   if (!S.baseOk) BuildBase();
+  EnsureBrushes();
   ID2D1DCRenderTarget* rt = S.rt.Get();
   ComPtr<ID2D1Bitmap> base;
   if (S.baseOk) S.base->GetBitmap(&base);
+  int n = S.wheel->count;
+  double elapsed = now - S.openAt;
+  bool opening = elapsed < OpenTotalMs(n);
+
   rt->BeginDraw();
   rt->SetTransform(Matrix3x2F::Identity());
   rt->Clear(ColorF(0, 0));
-  float os = OpenScale(now);
-  if (base) {  // opening: the cached wheel scaled up into place (soft for those few frames); then copied 1:1
-    rt->SetTransform(Matrix3x2F::Scale(os, os, Point2F(S.cx, S.cy)));
-    rt->DrawBitmap(base.Get(), RectF(0, 0, (float)S.w, (float)S.h), 1,
-                   os < 1 ? D2D1_BITMAP_INTERPOLATION_MODE_LINEAR : D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+
+  D2D1_MATRIX_3X2_F ws = WheelSpace(S.k);
+
+  if (opening) {
+    // Backing halo fades in softly while slices pop in clockwise with an offset spring bounce
+    float hubDur = std::max(1.f, Dur(T_HUB_IN)), sliceDur = std::max(1.f, Dur(T_SLICE_IN));
+    float haloA = EaseOut((float)(elapsed / hubDur));
+    float haloS = 0.92f + 0.08f * haloA;
+    rt->SetTransform(Matrix3x2F::Scale(haloS, haloS) * ws);
+    DrawBackingHalo(rt, haloA);
+    float stagger = OpenStagger(n);
+    for (int i = 0; i < n; i++) {
+      float u = (float)((elapsed - i * stagger) / sliceDur);
+      if (u <= 0.f) continue;
+      float alpha = EaseOut(std::min(1.f, u * 1.45f));
+      float b = Bounce(u, 1.0f);
+      float sc = 0.86f + 0.14f * b;
+      D2D1_POINT_2F off = Polar(-10.f * (1.f - b), SliceAngle(i));
+      rt->SetTransform(Matrix3x2F::Scale(sc, sc) * Matrix3x2F::Translation(off.x, off.y) * ws);
+      DrawSlice(i, S.level[i], alpha);
+    }
+    // Hub pops in first with a crisp subtle bounce
+    float hu = Clamp01((float)(elapsed / hubDur));
+    float ha = EaseOut(std::min(1.f, hu * 1.5f));
+    float hs = 0.78f + 0.22f * Bounce(hu, 0.95f);
+    rt->SetTransform(Matrix3x2F::Scale(hs, hs) * ws);
+    DrawHubBack(ha);
+    DrawHubPointer(ha);
+    DrawHubLabel(now, ha);
+    rt->SetTransform(ws);
+    if (S.slice >= 0) DrawTools(now);
+    float pu = Clamp01((float)((elapsed - hubDur * 0.35f) / hubDur));
+    float pa = EaseOut(pu);
+    rt->SetTransform(Matrix3x2F::Translation(0, 8.f * (1.f - pa)) * ws);
+    DrawPill(pa);
+  } else {
+    if (base && S.dc5) {
+      rt->DrawBitmap(base.Get(), RectF(0, 0, (float)S.w, (float)S.h), 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+      rt->SetTransform(ws);
+      // Erase only active/fading slice slots back to the uniform halo color, then draw their lifted active states
+      bool anyActive = false;
+      for (int i = 0; i < n; i++) anyActive |= S.level[i] > 0;
+      if (anyActive) {
+        S.brush->SetColor(BackingInteriorColor());
+        S.dc5->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+        for (int i = 0; i < n; i++)
+          if (S.level[i] > 0) {
+            rt->FillGeometry(S.geo[i].wedge.Get(), S.brush.Get());
+            rt->DrawGeometry(S.geo[i].wedge.Get(), S.brush.Get(), 2.2f);
+          }
+        S.dc5->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+        for (int i = 0; i < n; i++)
+          if (S.level[i] > 0) DrawSlice(i, S.level[i]);
+      }
+      if (Animated()) DrawHubBack();
+      DrawHubPointer();
+    } else {
+      rt->SetTransform(ws);
+      DrawBackingHalo(rt, 1.f);
+      for (int i = 0; i < n; i++) DrawSlice(i, S.level[i]);
+      DrawHubBack();
+      DrawHubPointer();
+    }
+    DrawHubLabel(now);
+    if (S.slice >= 0) DrawTools(now);
+    DrawPill();
   }
-  rt->SetTransform(WheelSpace(S.k * os));
-  for (int i = 0; i < S.wheel->count; i++)
-    if (S.level[i] > 0 || !base) DrawSlice(i, S.level[i]);
-  if (Animated() || !base) DrawHubBack();
-  DrawHubLabel(now);
-  if (S.slice >= 0) DrawTools(now);
-  DrawPill();
   rt->EndDraw();
   GdiFlush();
 }
 
-// Next GIF frame while nothing else moves: repaint just the hub over the plain border colour around it (the slices
-// start at R_IN), so the rest of the wheel isn't redrawn.
+// Next GIF frame while nothing else moves: repaint just the circular hub interior, leaving slices untouched.
 void DrawHubFrame() {
   ID2D1DCRenderTarget* rt = S.rt.Get();
   rt->BeginDraw();
   rt->SetTransform(WheelSpace(S.k));
-  rt->FillEllipse(Ellipse(Point2F(), R_IN - 6, R_IN - 6), Brush(C_BORDER));
   DrawHubBack();
+  DrawHubPointer();
   DrawHubLabel(Now());
   rt->EndDraw();
   GdiFlush();
@@ -1348,56 +1389,90 @@ void Push(const RECT* dirty, BYTE alpha = 255) {
 }
 
 void Present() {
-  double now = Now();
-  Draw(now);
-  Push(nullptr, (BYTE)lroundf(255 * EaseOut((float)((now - S.openAt) / T_OPEN * 1.6))));
+  Draw(Now());
+  Push(nullptr, 255);
 }
 
 void PresentHubFrame() {
   DrawHubFrame();
-  float r = (R_IN - 5) * S.k;
+  float r = (R_HUBRING + 12) * S.k;
   RECT dirty{(LONG)floorf(S.cx - r), (LONG)floorf(S.cy - r), (LONG)ceilf(S.cx + r), (LONG)ceilf(S.cy + r)};
   Push(&dirty);
 }
 
-// Advance the hover fades; true while anything is still moving (opening, fades, tools unfolding).
+// Advance opening stagger, hover fades and hub directional pointer; true while anything is still moving.
 bool Animate() {
   double now = Now();
   float dt = (float)std::min(50.0, now - S.lastAnim);
   S.lastAnim = now;
-  bool moving = now - S.openAt < T_OPEN;
+  float hoverDur = Dur(T_HOVER);
+  bool moving = now - S.openAt < OpenTotalMs(S.wheel->count);
   for (int i = 0; i < S.wheel->count; i++) {
-    float target = i == S.slice ? 1.f : 0.f, step = dt / T_HOVER, &l = S.level[i];
-    l = l < target ? std::min(target, l + step) : std::max(target, l - step);
+    float target = i == S.slice ? 1.f : 0.f, &l = S.level[i];
+    if (hoverDur <= 0.f) l = target;
+    else {
+      float step = dt / hoverDur;
+      l = l < target ? std::min(target, l + step) : std::max(target, l - step);
+    }
     moving |= l != target;
   }
+  // Smoothly track hub directional pointer arc toward the active slice
+  float pTarget = S.slice >= 0 ? 1.f : 0.f;
+  if (hoverDur <= 0.f) S.ptrAlpha = pTarget;
+  else {
+    float pStep = dt / hoverDur;
+    S.ptrAlpha = S.ptrAlpha < pTarget ? std::min(pTarget, S.ptrAlpha + pStep) : std::max(pTarget, S.ptrAlpha - pStep);
+  }
+  moving |= S.ptrAlpha != pTarget;
   if (S.slice >= 0) {
+    float want = SliceAngle(S.slice), diff = Wrap(want - S.ptrAngle);
+    if (hoverDur > 0.f && fabsf(diff) > 0.005f) {
+      float k = 1.f - expf(-dt * 0.020f * std::max(0.4f, S.animSpeed));
+      S.ptrAngle = Wrap(S.ptrAngle + diff * k);
+      moving = true;
+    } else S.ptrAngle = want;
     int n = std::max(1, S.wheel->slices[S.slice].count);
-    moving |= now - S.subAt < T_SUB + (n - 1) * T_SUB_STAGGER;
+    float subTot = Dur(T_SUB) + (S.animStagger ? (n - 1) * Dur(T_SUB_STAGGER) : 0.f);
+    moving |= now - S.subAt < subTot;
     moving |= HoveredCurve() != nullptr;  // the hub's ease preview plays
   }
   return moving;
 }
 
-// Pointer in logical units relative to the wheel centre. On the ring: that slice (a tool-less slice is its own
-// action). Outside it: the slice stays (so its tools in the outer ring can be reached) and the tool under the pointer.
+// Pointer in logical units relative to the wheel centre. Strictly hits only visible slices, outer petals, or
+// anchor tiles; moving outside the menu clears selection so clicking outside always dismisses.
 void Hover(float x, float y, bool force = false) {
   float d = hypotf(x, y), a = atan2f(y, x);
-  int slice = S.slice, item = -1;
-  if (d < R_HUBRING + HUBRING_W) slice = -1;
-  else if (d <= R_BORDER) slice = SliceAt(a);
-  else if (slice < 0 || !S.wheel->slices[slice].count) slice = SliceAt(a);  // nothing out there to keep it for
-  if (slice >= 0) {
-    const Slice& sl = S.wheel->slices[slice];
-    item = !sl.count ? 0 : d > R_BORDER ? ItemAt(slice, x, y) : -1;
+  const float mainOut = R_OUT + SLICE_LIFT + 3;
+  int slice = -1, item = -1;
+  if (d < R_HUBRING + HUBRING_W) {
+    slice = -1;
+  } else if (d <= mainOut) {
+    slice = SliceAt(a);
+    item = !S.wheel->slices[slice].count ? 0 : -1;
+  } else if (S.slice >= 0 && S.wheel->slices[S.slice].count > 0) {
+    const Slice& sl = S.wheel->slices[S.slice];
+    int hit = ItemAt(S.slice, x, y);
+    if (hit >= 0) {
+      slice = S.slice;
+      item = hit;
+    } else if (sl.grid) {
+      D2D1_POINT_2F pc = PanelCenter(S.wheel, S.slice);
+      if (fabsf(x - pc.x) <= PANEL / 2 + 6 && fabsf(y - pc.y) <= PANEL / 2 + 6) slice = S.slice;
+    } else if (d < R_SUB_IN) {
+      // Narrow bridge between main ring and unfolded outer petals: keep the group open while crossing it
+      float halfSpan = std::max(SliceAng(S.wheel) / 2, sl.count * SubStep(S.slice) / 2);
+      if (fabsf(Wrap(a - SliceAngle(S.slice))) <= halfSpan) slice = S.slice;
+    }
   }
   // Flick filter: crossing a slice on the way somewhere else (fast, on the ring) doesn't light it.
-  if (!force && slice != S.slice && slice >= 0 && d <= R_BORDER && S.speed > FLICK_SPEED) {
+  if (!force && slice != S.slice && slice >= 0 && d <= mainOut && S.speed > FLICK_SPEED) {
     if (S.pending != slice) S.pending = slice, S.pendingAt = Now();
     if (Now() - S.pendingAt < FLICK_DWELL) return;
   }
   S.pending = -1;
   if (slice != S.slice) {
+    if (S.slice < 0 && slice >= 0) S.ptrAngle = SliceAngle(slice);  // first slice from hub: point straight at it
     S.subAt = Now();
     if (slice >= 0) S.browsed = true;
   }
@@ -1437,38 +1512,53 @@ bool PullContext() {
   return fresh;
 }
 
+// Clamp the wheel center `pt` inside monitor work area `wa` so the entire active wheel — main ring, outer petals,
+// 3x3 anchor grid, and hint pill — stays completely on screen without clipping at any edge.
+POINT ClampCenter(POINT pt, const Wheel* w, const RECT& wa) {
+  float mnX, mnY, mxX, mxY;
+  WheelBounds(w, mnX, mnY, mxX, mxY);
+  int padL = (int)ceilf(-mnX * S.k) + 8, padR = (int)ceilf(mxX * S.k) + 8;
+  int padT = (int)ceilf(-mnY * S.k) + 8, padB = (int)ceilf(mxY * S.k) + 8;
+  int loX = wa.left + padL, hiX = wa.right - padR;
+  int loY = wa.top + padT, hiY = wa.bottom - padB;
+  int x = loX <= hiX ? std::max(loX, std::min((int)pt.x, hiX)) : (wa.left + wa.right) / 2;
+  int y = loY <= hiY ? std::max(loY, std::min((int)pt.y, hiY)) : (wa.top + wa.bottom) / 2;
+  return {x, y};
+}
+
 bool Open(POINT cur) {
   if (!Init(S.inst)) return false;
+  ReloadIni();  // picks up animation, scale, holdMs, accent & hub picture edits from Settings with no restart
   HMONITOR mon = MonitorFromPoint(cur, MONITOR_DEFAULTTONEAREST);
   UINT dpiX = 96, dpiY = 96;
   GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dpiX, &dpiY);
-  S.k = dpiX / 96.0f * S.cfg.scale;
+  float nextK = dpiX / 96.0f * S.cfg.scale;
+  if (fabsf(nextK - S.k) > 0.001f) {
+    S.k = nextK;
+    S.baseOk = false;
+    S.icons.clear();  // drop old-DPI/scale cached icon bitmaps so RAM stays flat
+  }
+
+  if (config::Load(S.dir)) {  // layout.txt changed: wheels, bounds and cached icons are new
+    S.icons.clear();
+    ComputeBounds();
+  }
   // ponytail: fixed surface covers every wheel's outer ring and panels (~2 MB at 100% DPI, scale 0.7).
   if (!Resize((int)ceilf((S.maxX - S.minX) * S.k) + 2, (int)ceilf((S.maxY - S.minY) * S.k) + 2)) return false;
   int ox = (int)ceilf(-S.minX * S.k) + 1, oy = (int)ceilf(-S.minY * S.k) + 1;
   S.cx = (float)ox, S.cy = (float)oy;
 
-  MONITORINFO mi{sizeof(mi)};
-  GetMonitorInfoW(mon, &mi);
-  const RECT& wa = mi.rcWork;
-  // Keep the wheel itself (not the whole surface) on screen; the outer ring may run off an edge.
-  int r = (int)ceilf(R_BORDER * S.k);
-  int x = std::max((int)wa.left + r, std::min((int)cur.x, (int)wa.right - r));
-  int y = std::max((int)wa.top + r, std::min((int)cur.y, (int)wa.bottom - r));
-  if (x != cur.x || y != cur.y) SetCursorPos(x, y);  // keep the pointer on the hub
-  S.pos = {x - ox, y - oy};
-
-  if (config::Load(S.dir)) {  // layout.txt changed: wheels, bounds and cached icons are new
-    S.icons.clear();
-    ComputeBounds();
-    if (!Resize((int)ceilf((S.maxX - S.minX) * S.k) + 2, (int)ceilf((S.maxY - S.minY) * S.k) + 2)) return false;
-    ox = (int)ceilf(-S.minX * S.k) + 1, oy = (int)ceilf(-S.minY * S.k) + 1;
-    S.cx = (float)ox, S.cy = (float)oy, S.pos = {x - ox, y - oy};
-  }
   PullContext();
   SetWheel(S.ctx.ctx);
+
+  MONITORINFO mi{sizeof(mi)};
+  GetMonitorInfoW(mon, &mi);
+  S.work = mi.rcWork;
+  POINT p = ClampCenter(cur, S.wheel, S.work);
+  if (p.x != cur.x || p.y != cur.y) SetCursorPos(p.x, p.y);  // keep the pointer on the hub
+  S.pos = {p.x - ox, p.y - oy};
   S.browsed = false;
-  S.speed = 0, S.moveAt = Now(), S.movePt = cur;
+  S.speed = 0, S.moveAt = Now(), S.movePt = p, S.cursor = p;
   S.open = true;
   S.openAt = S.lastAnim = Now();
   S.frameTick = GetTickCount();
@@ -1499,7 +1589,7 @@ bool AeActive() {
 }
 
 // Keyboard: claim the hotkey while AE is active and swallow it, so AE neither acts on it (Shift+Space = preview)
-// nor beeps (Alt+letter with no matching menu). Esc closes an open wheel. Hooks only set flags; Tick() acts.
+// nor beeps (Alt+letter with no matching menu). Pressing the hotkey again while open closes the wheel; Esc closes too.
 LRESULT CALLBACK KeyHook(int code, WPARAM wp, LPARAM lp) {
   if (code == HC_ACTION) {
     const KBDLLHOOKSTRUCT* k = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
@@ -1507,12 +1597,22 @@ LRESULT CALLBACK KeyHook(int code, WPARAM wp, LPARAM lp) {
     if (k->vkCode == S.cfg.vk) {
       if (press && !S.down && ModsMatch() && !Down(VK_LBUTTON) && !Down(VK_RBUTTON) && AeActive()) {
         S.down = true;
-        S.downTick = GetTickCount();
-        S.wantOpen = true;
+        if (S.open) {
+          S.closeDown = true;
+          S.wantClose = true;
+        } else {
+          S.closeDown = false;
+          S.downTick = GetTickCount();
+          S.wantOpen = true;
+        }
         return 1;
       }
       if (S.down) {  // autorepeat and the release of a press the wheel owns
-        if (!press) S.down = false, S.wantRelease = true;
+        if (!press) {
+          S.down = false;
+          if (!S.closeDown) S.wantRelease = true;
+          S.closeDown = false;
+        }
         return 1;
       }
     } else if (k->vkCode == VK_ESCAPE && S.open) {
@@ -1529,8 +1629,7 @@ LRESULT CALLBACK MouseHook(int code, WPARAM wp, LPARAM lp) {
     const MSLLHOOKSTRUCT* m = reinterpret_cast<const MSLLHOOKSTRUCT*>(lp);
     if (S.log) S.log("mouse 0x%x swallowed at %ld,%ld", (unsigned)wp, m->pt.x, m->pt.y);
     if (wp == WM_LBUTTONUP) S.clickPt = m->pt, S.wantClick = true;
-    else if (wp == WM_RBUTTONDOWN) S.rightPt = m->pt, S.rightCtrl = Down(VK_CONTROL), S.wantRight = true;
-    else if (wp == WM_MBUTTONDOWN) S.wantClose = true;
+    else if (wp == WM_RBUTTONDOWN || wp == WM_MBUTTONDOWN) S.wantClose = true;
     return 1;
   }
   return CallNextHookEx(nullptr, code, wp, lp);
@@ -1538,13 +1637,12 @@ LRESULT CALLBACK MouseHook(int code, WPARAM wp, LPARAM lp) {
 
 void HoverAt(POINT p, bool force = false) { Hover((p.x - S.pos.x - S.cx) / S.k, (p.y - S.pos.y - S.cy) / S.k, force); }
 
-// Left click at screen point p: a tool (or tool-less slice) fires; the hub or empty space outside closes; a slice
-// with tools just shows them.
+// Left click at screen point p: a tool (or direct slice) fires; hub or anywhere outside visible items closes.
 void Click(POINT p) {
   HoverAt(p, true);
   float d = hypotf(p.x - S.pos.x - S.cx, p.y - S.pos.y - S.cy) / S.k;
   if (S.item >= 0) Fire();
-  else if (d < R_HUBRING + HUBRING_W || d > R_BORDER) Close();
+  else if (d < R_HUBRING + HUBRING_W || d > R_OUT + SLICE_LIFT + 3) Close();
 }
 
 void Tick() {
@@ -1570,15 +1668,7 @@ void Tick() {
     if (S.log) S.log("open at %ld,%ld ctx %d -> %s", S.cursor.x, S.cursor.y, S.ctx.ctx, ok ? "ok" : "FAILED");
   }
   if (!S.open) {
-    S.wantRelease = S.wantClose = S.wantClick = S.wantRight = false;
-    return;
-  }
-  if (S.wantRight) {  // Ctrl+right-click on the hub = picture editor; any other right-click = close
-    S.wantRight = false;
-    float d = hypotf(S.rightPt.x - S.pos.x - S.cx, S.rightPt.y - S.pos.y - S.cy) / S.k;
-    bool hub = d < R_HUBRING + HUBRING_W;
-    Close();
-    if (hub && S.rightCtrl) OpenEditor();
+    S.wantRelease = S.wantClose = S.wantClick = false;
     return;
   }
   if (S.wantClose || !AeActive()) {
@@ -1589,7 +1679,19 @@ void Tick() {
   bool redraw = false;
   int was = S.ctx.ctx;
   if (PullContext()) {  // the selection changed (or AE answered late) while open
-    if (!S.browsed && S.ctx.ctx != was) SetWheel(S.ctx.ctx), S.openAt = Now() - T_OPEN / 2;
+    if (!S.browsed && S.ctx.ctx != was) {
+      SetWheel(S.ctx.ctx);
+      S.openAt = Now() - T_SLICE_IN / 2;
+      // Re-clamp in case the new wheel has wider bounds (e.g. an Anchor grid or outer ring)
+      POINT curC{(LONG)lroundf(S.pos.x + S.cx), (LONG)lroundf(S.pos.y + S.cy)};
+      POINT clamped = ClampCenter(curC, S.wheel, S.work);
+      if (clamped.x != curC.x || clamped.y != curC.y) {
+        S.pos = {clamped.x - (LONG)lroundf(S.cx), clamped.y - (LONG)lroundf(S.cy)};
+        SetCursorPos(clamped.x, clamped.y);
+        S.movePt = S.cursor = clamped;
+        SetWindowPos(S.hwnd, HWND_TOPMOST, S.pos.x, S.pos.y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+      }
+    }
     redraw = true;
   }
   POINT p;
@@ -1713,6 +1815,7 @@ int main(int argc, char** argv) {
   double t = env("WURSI_T", 10000);
   S.openAt = S.subAt = Now() - t;
   for (int i = 0; i < S.wheel->count; i++) S.level[i] = i == S.slice ? std::min(1.f, (float)t / T_HOVER) : 0.f;
+  if (S.slice >= 0) S.ptrAngle = SliceAngle(S.slice), S.ptrAlpha = std::min(1.f, (float)t / T_HOVER);
   bool hubOnly = argc > 5 && !S.frames.empty();
   double at = Now();
   if (hubOnly) Draw(at), S.frame = (size_t)atoi(argv[5]) % S.frames.size();

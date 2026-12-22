@@ -136,6 +136,7 @@ static const Slice kNone[] = {
   S_CREATE,
   DIRECT(L"Organize", "organize", L"Sort the project panel into folders"),
   DIRECT(L"Fold", "fold", L"Fold or unfold every group in the comp"),
+  DIRECT(L"Settings", "settings", L"Open Wursi settings panel"),
 };
 static const Slice kLayerW[] = {S_STRUCTURE, S_CREATE, S_ALIGN, S_ANCHOR, S_LOOK, S_ARRANGE, S_GROUP};
 static const Slice kTextW[] = {SUB(L"Text", kText, nullptr), S_CREATE, S_ALIGN, S_ANCHOR, S_LOOK, S_ARRANGE, S_GROUP,

@@ -4,97 +4,1188 @@
 <meta charset="utf-8">
 <title>Wursi</title>
 <style>
-  :root { --bg:#1d1d1f; --card:#262628; --row:#2e2e31; --line:#3a3a3e; --text:#e8e8ec; --dim:#9a9aa2; --accent:#ff00f0; }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:12px/1.4 "Segoe UI", system-ui, sans-serif; }
-  header { position:sticky; top:0; z-index:2; background:var(--bg); padding:10px 10px 8px; border-bottom:1px solid var(--line); }
-  .bar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
-  .bar + .bar { margin-top:8px; }
-  select, input, button { font:inherit; color:var(--text); background:var(--row); border:1px solid var(--line); border-radius:6px; padding:4px 7px; }
-  input[type=checkbox] { accent-color:var(--accent); width:14px; height:14px; padding:0; }
-  button { cursor:pointer; }
-  button:hover { border-color:#5a5a60; }
-  button.primary { background:var(--accent); border-color:var(--accent); color:#111; font-weight:600; }
-  button.primary:disabled { background:var(--row); border-color:var(--line); color:var(--dim); cursor:default; }
-  button.icon { padding:2px 7px; background:none; border-color:transparent; color:var(--dim); }
-  button.icon:hover { color:var(--text); border-color:var(--line); }
-  #wheel { flex:1; min-width:140px; }
-  #status { color:var(--dim); margin-left:auto; }
-  main { padding:10px; }
-  #preview { display:block; margin:0 auto 10px; width:220px; height:220px; }
-  #preview text { font-size:10px; fill:var(--text); text-anchor:middle; dominant-baseline:middle; pointer-events:none; }
-  .group { background:var(--card); border:1px solid var(--line); border-radius:8px; margin-bottom:8px; }
-  .group.off { opacity:.5; }
-  .ghead { display:flex; gap:6px; align-items:center; padding:6px 6px 6px 4px; }
-  .ghead input[type=text] { flex:1; min-width:0; font-weight:600; background:transparent; border-color:transparent; }
-  .ghead input[type=text]:hover, .ghead input[type=text]:focus { border-color:var(--line); background:var(--row); }
-  .badge { color:var(--dim); font-size:11px; white-space:nowrap; }
-  .tools { padding:0 6px 6px 22px; }
-  .group.collapsed .tools { display:none; }
-  .tool { display:flex; gap:6px; align-items:center; padding:3px 4px; border-radius:6px; }
-  .tool:hover { background:var(--row); }
-  .tool.off .name, .tool.off svg { opacity:.45; }
-  .tool .name { flex:1; min-width:0; background:transparent; border-color:transparent; }
-  .tool .name:hover, .tool .name:focus { border-color:var(--line); background:var(--row); }
-  .tool svg { width:18px; height:18px; flex:none; color:var(--text); }
-  .grip { cursor:grab; color:var(--dim); padding:0 2px; user-select:none; }
-  .add { display:flex; gap:6px; margin-top:4px; }
-  .add select { flex:1; min-width:0; color:var(--dim); }
-  .drop-before { box-shadow:0 -2px 0 var(--accent); }
-  .drop-after { box-shadow:0 2px 0 var(--accent); }
-  .drop-into { outline:1px dashed var(--accent); }
-  [tabindex]:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-  #msg { color:var(--dim); padding:20px 10px; display:none; }
-  dialog { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:14px; width:300px; }
-  dialog::backdrop { background:#000a; }
-  #ce { display:block; width:270px; height:270px; touch-action:none; cursor:crosshair; }
-  .nums { display:grid; grid-template-columns:repeat(4, 1fr); gap:4px; margin:8px 0; }
-  .nums input { width:100%; }
-  .presets { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:10px; }
-  .presets button { font-size:11px; padding:2px 6px; }
-  .right { display:flex; gap:6px; justify-content:flex-end; }
+  :root {
+    --bg: #0e0e12;
+    --surface: #141419;
+    --card: #191920;
+    --row: #1f1f27;
+    --row-hover: #262630;
+    --line: rgba(255, 255, 255, 0.085);
+    --line-strong: rgba(255, 255, 255, 0.16);
+    --text: #ececf2;
+    --muted: #8e8e9d;
+    --dim: #646472;
+    --accent: #ff00f0;
+    --accent-bright: #ff5cf6;
+    --accent-top: #931190;
+    --accent-bot: #571158;
+    --accent-soft: rgba(255, 0, 240, 0.16);
+    --accent-line: rgba(255, 84, 246, 0.45);
+    --danger: #f87171;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 12px/1.4 "Inter", "Segoe UI", system-ui, sans-serif;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* ---------- top bar ---------- */
+  header {
+    flex: none;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    padding: 8px 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ctx-wrap {
+    position: relative;
+    flex: 1;
+    min-width: 110px;
+    display: flex;
+    align-items: center;
+  }
+  .ctx-dot {
+    position: absolute;
+    left: 9px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent-bright);
+    pointer-events: none;
+  }
+  #wheel {
+    width: 100%;
+    appearance: none;
+    background: var(--row);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 5px 24px 5px 22px;
+    font: 600 12px/1.3 inherit;
+    cursor: pointer;
+    outline: none;
+  }
+  #wheel:hover { border-color: var(--line-strong); }
+  .ctx-chev {
+    position: absolute;
+    right: 8px;
+    font-size: 10px;
+    color: var(--muted);
+    pointer-events: none;
+  }
+
+  button, input, select { font: inherit; color: var(--text); }
+  .btn {
+    background: var(--row);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 5px 9px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    transition: background .12s, border-color .12s, color .12s;
+  }
+  .btn:hover:not(:disabled) { background: var(--row-hover); border-color: var(--line-strong); }
+  .btn:disabled { opacity: 0.42; cursor: default; }
+  .btn.icon-only { width: 28px; height: 28px; padding: 0; color: var(--muted); }
+  .btn.icon-only:hover:not(:disabled) { color: var(--text); }
+  .btn.primary {
+    background: var(--accent-top);
+    border-color: var(--accent-bright);
+    color: #fff;
+    font-weight: 600;
+    padding: 5px 12px;
+  }
+  .btn.primary:hover:not(:disabled) { filter: brightness(1.12); }
+  .btn.primary:disabled { background: var(--row); border-color: var(--line); color: var(--dim); opacity: 1; }
+  .btn.sm { padding: 3px 7px; font-size: 11px; border-radius: 6px; }
+  .btn.danger { color: var(--danger); }
+  .btn.danger:hover:not(:disabled) { background: rgba(248, 113, 113, 0.12); border-color: rgba(248, 113, 113, 0.35); }
+
+  /* ---------- subbar: slice count + view switcher ---------- */
+  .subbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+  }
+  #status {
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #status.warn { color: #fbbf24; }
+  #status.saved { color: #86efac; }
+  .seg {
+    display: inline-flex;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+    flex: none;
+  }
+  .seg button {
+    background: transparent;
+    border: none;
+    border-radius: 5px;
+    padding: 3px 9px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button.on {
+    background: var(--row-hover);
+    color: #fff;
+  }
+
+  /* ---------- main workspace (responsive: stacked narrow, side-by-side wide) ---------- */
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  #msg { color: var(--muted); padding: 24px 14px; display: none; text-align: center; }
+
+  .view { display: none; }
+  .view.on { display: block; }
+
+  #view-wheel.on {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+  @media (min-width: 680px) {
+    #view-wheel.on {
+      display: grid;
+      grid-template-columns: minmax(300px, 1.05fr) minmax(300px, 1fr);
+      align-items: start;
+      height: 100%;
+    }
+    .wheel-stage {
+      position: sticky;
+      top: 0;
+      border-bottom: none !important;
+      border-right: 1px solid var(--line);
+      min-height: 100%;
+      justify-content: center;
+    }
+    .inspector-col { height: 100%; overflow-y: auto; }
+  }
+
+  /* ---------- interactive wheel stage ---------- */
+  .wheel-stage {
+    position: relative;
+    padding: 8px 10px 10px;
+    background: #0b0b0f;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  #wheelSvg {
+    width: 100%;
+    max-width: 340px;
+    height: auto;
+    display: block;
+    overflow: visible;
+  }
+  .w-slice { cursor: pointer; transition: transform .14s cubic-bezier(.22, 1, .36, 1); }
+  .w-slice:hover .w-fill-rest { filter: brightness(1.18); }
+  .w-petal { cursor: pointer; }
+  .w-petal:hover .w-pfill { filter: brightness(1.18); }
+  .w-tile { cursor: pointer; }
+  .w-hub { cursor: pointer; }
+  .w-add-fab { cursor: pointer; }
+  .w-add-fab:hover circle { fill: var(--row-hover); stroke: var(--accent-bright); }
+
+  .stage-hint {
+    font-size: 10.5px;
+    color: var(--dim);
+    text-align: center;
+  }
+  .hidden-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    justify-content: center;
+    width: 100%;
+    padding-top: 2px;
+  }
+  .hidden-chip {
+    font-size: 10.5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px dashed var(--line-strong);
+    color: var(--muted);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .hidden-chip:hover { color: var(--text); border-color: var(--accent-line); }
+  .hidden-chip.sel { border-style: solid; border-color: var(--accent-bright); color: #fff; background: var(--accent-soft); }
+
+  /* ---------- selected slice inspector ---------- */
+  .inspector-col {
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .insp-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .insp-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .text-in {
+    flex: 1;
+    min-width: 0;
+    background: var(--row);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-weight: 600;
+    color: #fff;
+    outline: none;
+  }
+  .text-in:focus { border-color: var(--accent-bright); }
+  .badge {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--row);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .badge.accent {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+    color: #fff;
+  }
+
+  /* Crisp flat toggle switch */
+  .switch {
+    position: relative;
+    display: inline-block;
+    width: 28px;
+    height: 16px;
+    flex: none;
+    cursor: pointer;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .switch span {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: #2c2c36;
+    border: 1px solid var(--line);
+    transition: background .14s, border-color .14s;
+  }
+  .switch span::after {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 2px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #9a9aa8;
+    transition: transform .14s, background .14s;
+  }
+  .switch input:checked + span {
+    background: var(--accent-top);
+    border-color: var(--accent-bright);
+  }
+  .switch input:checked + span::after {
+    transform: translateX(12px);
+    background: #fff;
+  }
+
+  .insp-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--line);
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .insp-actions { display: flex; gap: 4px; align-items: center; }
+
+  /* Tool rows */
+  .tool-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .tool-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 6px;
+    border-radius: 7px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    transition: border-color .1s, background .1s;
+  }
+  .tool-row:hover { background: var(--row); }
+  .tool-row.sel {
+    background: linear-gradient(90deg, var(--accent-soft), rgba(20, 20, 26, 0.7));
+    border-color: var(--accent-line);
+  }
+  .tool-row.off .t-ico, .tool-row.off .t-in { opacity: 0.42; }
+  .grip {
+    cursor: grab;
+    color: var(--dim);
+    font-size: 11px;
+    padding: 0 2px;
+    line-height: 1;
+  }
+  .t-ico {
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.045);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    color: var(--text);
+  }
+  .t-ico svg { width: 14px; height: 14px; }
+  .t-in {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    padding: 2px 5px;
+    color: var(--text);
+    font-weight: 500;
+    outline: none;
+  }
+  .t-in:hover, .t-in:focus { background: var(--bg); border-color: var(--line-strong); }
+  .t-in::placeholder { color: var(--text); opacity: 0.88; }
+  .tool-row.off .t-in::placeholder { opacity: 0.42; }
+  .t-btn {
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    color: var(--muted);
+    padding: 2px 5px;
+    cursor: pointer;
+    font-size: 11px;
+  }
+  .t-btn:hover { color: var(--text); border-color: var(--line); background: var(--row-hover); }
+  .t-btn.del:hover { color: var(--danger); }
+
+  .add-bar {
+    display: flex;
+    gap: 6px;
+    padding-top: 2px;
+  }
+  .add-bar .btn { flex: 1; }
+  .add-bar .btn.fit { flex: none; }
+
+  .empty-box {
+    padding: 16px 12px;
+    text-align: center;
+    color: var(--muted);
+    background: var(--surface);
+    border: 1px dashed var(--line-strong);
+    border-radius: 8px;
+    font-size: 11.5px;
+  }
+
+  /* ---------- List View (all groups, cross-group drag) ---------- */
+  #view-list { padding: 10px; }
+  .list-toolbar {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+  }
+  .group {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    margin-bottom: 8px;
+    overflow: hidden;
+  }
+  .group.off { opacity: 0.55; }
+  .group.active-g { border-color: var(--accent-line); }
+  .ghead {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    padding: 7px 8px 7px 6px;
+    background: rgba(255, 255, 255, 0.02);
+  }
+  .ghead .t-in { font-weight: 600; }
+  .gtools { padding: 4px 8px 8px 22px; display: flex; flex-direction: column; gap: 4px; }
+  .group.collapsed .gtools { display: none; }
+  .drop-before { box-shadow: 0 -2px 0 var(--accent-bright); }
+  .drop-after { box-shadow: 0 2px 0 var(--accent-bright); }
+  .drop-into { outline: 1px dashed var(--accent-bright); }
+
+  /* ---------- Prefs View (wursi.ini) ---------- */
+  #view-prefs { padding: 10px; }
+  .pref-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 480px;
+    margin: 0 auto;
+  }
+  .pref-title { font-size: 12.5px; font-weight: 600; }
+  .pref-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .pref-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .pref-lbl { display: flex; flex-direction: column; gap: 2px; }
+  .pref-lbl strong { font-size: 11.5px; font-weight: 600; }
+  .pref-lbl span { font-size: 10.5px; color: var(--muted); }
+  .pref-ctrl { display: flex; align-items: center; gap: 6px; }
+  .mod-chip {
+    padding: 3px 7px;
+    border-radius: 5px;
+    border: 1px solid var(--line);
+    background: var(--row);
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .mod-chip.on { background: var(--accent-soft); border-color: var(--accent-bright); color: #fff; }
+  .pref-ctrl select {
+    background: var(--row);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 3px 7px;
+    outline: none;
+  }
+  .pref-ctrl input[type=range] { width: 105px; accent-color: var(--accent-bright); }
+  .mono-val { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--text); min-width: 40px; text-align: right; }
+  .color-in {
+    width: 26px; height: 24px;
+    padding: 0; border: 1px solid var(--line); border-radius: 5px; background: none; cursor: pointer;
+  }
+  .hub-editor {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .hub-crop-wrap {
+    position: relative;
+    width: 112px;
+    height: 112px;
+    flex: none;
+    border-radius: 50%;
+    overflow: hidden;
+    background: #0a0a0e;
+    border: 1.5px solid var(--accent-line);
+    cursor: grab;
+    touch-action: none;
+  }
+  .hub-crop-wrap:active { cursor: grabbing; }
+  #hubCrop { width: 100%; height: 100%; display: block; }
+  .hub-controls {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .hub-btns { display: flex; gap: 5px; flex-wrap: wrap; }
+  .hub-zoom-row { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--muted); }
+  .hub-zoom-row input[type=range] { flex: 1; accent-color: var(--accent-bright); }
+
+  /* ---------- Modals (Search Picker + Glass Curve Editor) ---------- */
+  dialog {
+    margin: auto;
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--line-strong);
+    border-radius: 12px;
+    padding: 0;
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.65);
+    overflow: hidden;
+  }
+  dialog::backdrop { background: rgba(6, 6, 10, 0.72); }
+
+  #pickerDlg { width: min(360px, 92vw); max-height: 82vh; }
+  .dlg-head {
+    padding: 10px 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .dlg-head strong { font-size: 12.5px; }
+  .picker-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  #pickSearch {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    padding: 6px 9px;
+    outline: none;
+  }
+  #pickSearch:focus { border-color: var(--accent-bright); }
+  .pick-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .pick-tabs button {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 11px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .pick-tabs button.on { background: var(--accent-soft); border-color: var(--accent-line); color: #fff; }
+  #pickList {
+    max-height: 290px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .pick-sec {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--dim);
+    padding: 6px 4px 2px;
+  }
+  .pick-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 7px;
+    background: var(--surface);
+    border: 1px solid transparent;
+    cursor: pointer;
+    text-align: left;
+    width: 100%;
+  }
+  .pick-item:hover { background: var(--row-hover); border-color: var(--line-strong); }
+  .pick-item .p-info { flex: 1; min-width: 0; }
+  .pick-item .p-name { font-weight: 600; font-size: 11.5px; color: var(--text); display: block; }
+  .pick-item .p-tip { font-size: 10px; color: var(--muted); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Curve Editor Dialog */
+  #curveDlg { width: min(320px, 92vw); }
+  .ce-body { padding: 12px; display: flex; flex-direction: column; gap: 9px; }
+  #ce {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    background: #101016;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    touch-action: none;
+    cursor: crosshair;
+  }
+  .nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .num-cell { display: flex; flex-direction: column; gap: 2px; }
+  .num-cell label { font-size: 9.5px; color: var(--dim); text-transform: uppercase; text-align: center; }
+  .num-cell input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 4px 5px;
+    text-align: center;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 11px;
+    outline: none;
+  }
+  .num-cell input:focus { border-color: var(--accent-bright); }
+  .presets { display: flex; flex-wrap: wrap; gap: 4px; }
+  .presets button {
+    font-size: 10.5px;
+    padding: 3px 7px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .presets button:hover { color: var(--text); border-color: var(--line-strong); }
+  .dlg-foot {
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+    padding: 9px 12px;
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+  }
+
+  /* Custom subtle scrollbars */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.24); }
 </style>
 </head>
 <body>
-<header>
-  <div class="bar">
-    <select id="wheel" title="Which wheel: the one that opens for this selection"></select>
-    <button id="save" class="primary" disabled>Save</button>
-    <span id="status"></span>
-  </div>
-  <div class="bar">
-    <button id="addGroup">+ Group</button>
-    <select id="addKease" title="Every preset in a Kease folder, as one group"><option value="">+ Kease folder…</option></select>
-    <button id="revert" title="Drop unsaved changes">Revert</button>
-    <button id="reset" title="This wheel back to the built-in one">Reset wheel</button>
-  </div>
-</header>
-<main>
-  <div id="msg"></div>
-  <svg id="preview" viewBox="-110 -110 220 220" aria-label="Wheel preview"></svg>
-  <div id="groups"></div>
-</main>
 
-<dialog id="curveDlg">
-  <canvas id="ce" width="540" height="540"></canvas>
-  <div class="nums">
-    <input id="x1" type="number" step="0.01" min="0" max="1" aria-label="x1">
-    <input id="y1" type="number" step="0.01" aria-label="y1">
-    <input id="x2" type="number" step="0.01" min="0" max="1" aria-label="x2">
-    <input id="y2" type="number" step="0.01" aria-label="y2">
+<header>
+  <div class="ctx-wrap">
+    <span class="ctx-dot"></span>
+    <select id="wheel" title="Select which context wheel to edit"></select>
+    <span class="ctx-chev">▾</span>
   </div>
-  <div class="presets" id="cePresets"></div>
-  <div class="right"><button id="ceCancel">Cancel</button><button id="ceOk" class="primary">Done</button></div>
+  <button id="revert" class="btn icon-only" title="Revert unsaved changes">↺</button>
+  <button id="reset" class="btn icon-only" title="Reset this wheel to built-in default">⟲</button>
+  <button id="save" class="btn primary" disabled>Save</button>
+</header>
+
+<div class="subbar">
+  <span id="status">Loading…</span>
+  <div class="seg" role="tablist">
+    <button data-view="wheel" class="on">Wheel</button>
+    <button data-view="list">List</button>
+    <button data-view="prefs">Prefs</button>
+  </div>
+</div>
+
+<div class="workspace">
+  <div id="msg"></div>
+
+  <!-- WHEEL VIEW: Interactive Smoked-Glass Wheel + Selected Slice Inspector -->
+  <section id="view-wheel" class="view on">
+    <div class="wheel-stage">
+      <svg id="wheelSvg" viewBox="-218 -226 436 444" aria-label="Interactive radial wheel editor"></svg>
+      <div class="stage-hint">Click any slice or outer petal to edit · Click + to add a slice</div>
+      <div class="hidden-strip" id="hiddenStrip"></div>
+    </div>
+    <div class="inspector-col" id="inspector"></div>
+  </section>
+
+  <!-- LIST VIEW: All slices & cross-group drag -->
+  <section id="view-list" class="view">
+    <div class="list-toolbar">
+      <button class="btn sm" id="listAddSlice">+ New Slice</button>
+      <button class="btn sm" id="listAddKease">+ Kease Folder</button>
+    </div>
+    <div id="groups"></div>
+  </section>
+
+  <!-- PREFS VIEW: wursi.ini settings + Center Hub Image + Animation -->
+  <section id="view-prefs" class="view">
+    <div class="pref-card">
+      <div>
+        <div class="pref-title">Wheel Preferences</div>
+        <div class="pref-sub">Animation, scale, hold time, accent &amp; center image apply on next open · Hotkey applies after restarting AE.</div>
+      </div>
+
+      <!-- Center Hub Image Cropper -->
+      <div class="hub-editor">
+        <div class="hub-crop-wrap" title="Drag to pan · Scroll to zoom">
+          <canvas id="hubCrop" width="224" height="224"></canvas>
+        </div>
+        <div class="hub-controls">
+          <div class="pref-lbl">
+            <strong>Center image</strong>
+            <span>Drag to position · Supports PNG, JPG, WebP &amp; animated GIF</span>
+          </div>
+          <div class="hub-zoom-row">
+            <span>Zoom</span>
+            <input id="hubZoom" type="range" min="1" max="5" step="0.05" value="1">
+            <span class="mono-val" id="hubZoomVal" style="min-width:32px;">1.0×</span>
+          </div>
+          <div class="hub-btns">
+            <input id="hubFile" type="file" accept="image/*" style="display:none">
+            <button type="button" class="btn sm" id="hubPick">Choose Image…</button>
+            <button type="button" class="btn sm primary" id="hubApply" disabled>Apply Image</button>
+            <button type="button" class="btn sm danger" id="hubRemove">Remove</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pref-row">
+        <div class="pref-lbl"><strong>Animation speed</strong><span>0× turns animations off; lower is slower</span></div>
+        <div class="pref-ctrl">
+          <input id="prefAnimSpeed" type="range" min="0" max="2" step="0.1" value="1">
+          <span class="mono-val" id="prefAnimSpeedVal">1.0×</span>
+        </div>
+      </div>
+
+      <div class="pref-row">
+        <div class="pref-lbl"><strong>Bounce amount</strong><span>0 = smooth ease, higher = more spring overshoot</span></div>
+        <div class="pref-ctrl">
+          <input id="prefAnimBounce" type="range" min="0" max="2.6" step="0.1" value="1.55">
+          <span class="mono-val" id="prefAnimBounceVal">1.55</span>
+        </div>
+      </div>
+
+      <div class="pref-row">
+        <div class="pref-lbl"><strong>Staggered entrance</strong><span>Cascade slices clockwise instead of all at once</span></div>
+        <div class="pref-ctrl">
+          <label class="switch"><input id="prefAnimStagger" type="checkbox" checked><span></span></label>
+        </div>
+      </div>
+
+      <div class="pref-row">
+        <div class="pref-lbl"><strong>Hotkey</strong><span>Hold to flick · tap to click · press again to close</span></div>
+        <div class="pref-ctrl">
+          <button type="button" class="mod-chip" data-mod="Ctrl">Ctrl</button>
+          <button type="button" class="mod-chip" data-mod="Shift">Shift</button>
+          <button type="button" class="mod-chip" data-mod="Alt">Alt</button>
+          <select id="prefKey"></select>
+        </div>
+      </div>
+
+      <div class="pref-row">
+        <div class="pref-lbl"><strong>Wheel scale</strong><span>Multiplier on top of display DPI</span></div>
+        <div class="pref-ctrl">
+          <input id="prefScale" type="range" min="0.5" max="1.3" step="0.05">
+          <span class="mono-val" id="prefScaleVal">0.70×</span>
+        </div>
+      </div>
+
+      <div class="pref-row">
+        <div class="pref-lbl"><strong>Hold threshold</strong><span>Tap faster than this to keep open</span></div>
+        <div class="pref-ctrl">
+          <input id="prefHold" type="range" min="100" max="500" step="10">
+          <span class="mono-val" id="prefHoldVal">250 ms</span>
+        </div>
+      </div>
+
+      <div class="pref-row">
+        <div class="pref-lbl"><strong>Accent color</strong><span>Auto reads from your center image</span></div>
+        <div class="pref-ctrl">
+          <label class="switch" title="Auto accent from hub picture"><input id="prefAutoAccent" type="checkbox"><span></span></label>
+          <span style="font-size:10.5px;color:var(--muted);">Auto</span>
+          <input id="prefAccent" class="color-in" type="color" value="#ff00f0">
+        </div>
+      </div>
+
+      <div class="pref-row">
+        <div class="pref-lbl"><strong>Debug log</strong><span>Writes %TEMP%\wursi.log</span></div>
+        <div class="pref-ctrl">
+          <label class="switch"><input id="prefDebug" type="checkbox"><span></span></label>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;padding-top:6px;border-top:1px solid var(--line);">
+        <span id="prefStatus" style="font-size:11px;color:var(--muted);"></span>
+        <button id="prefSave" class="btn primary">Save Prefs</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Searchable Tool / Slice / Kease Picker -->
+<dialog id="pickerDlg">
+  <div class="dlg-head">
+    <strong id="pickerTitle">Add Tool</strong>
+    <button class="t-btn" id="pickerClose" aria-label="Close">✕</button>
+  </div>
+  <div class="picker-body">
+    <input id="pickSearch" type="search" placeholder="Search tools, eases, or Kease presets…">
+    <div class="pick-tabs" id="pickTabs"></div>
+    <div id="pickList"></div>
+  </div>
+</dialog>
+
+<!-- Matching Glass Curve Editor -->
+<dialog id="curveDlg">
+  <div class="dlg-head">
+    <strong>Ease Curve</strong>
+    <button class="t-btn" id="ceClose" aria-label="Close">✕</button>
+  </div>
+  <div class="ce-body">
+    <canvas id="ce" width="540" height="540"></canvas>
+    <div class="nums">
+      <div class="num-cell"><label for="x1">x1</label><input id="x1" type="number" step="0.01" min="0" max="1"></div>
+      <div class="num-cell"><label for="y1">y1</label><input id="y1" type="number" step="0.01"></div>
+      <div class="num-cell"><label for="x2">x2</label><input id="x2" type="number" step="0.01" min="0" max="1"></div>
+      <div class="num-cell"><label for="y2">y2</label><input id="y2" type="number" step="0.01"></div>
+    </div>
+    <div class="presets" id="cePresets"></div>
+  </div>
+  <div class="dlg-foot">
+    <button id="ceCancel" class="btn">Cancel</button>
+    <button id="ceOk" class="btn primary">Apply Curve</button>
+  </div>
 </dialog>
 
 <script>
-// Wursi settings: edits layout.txt next to the plugin (Support Files\Plug-ins\Wursi). The wheel re-reads it the
-// next time it opens. catalog.txt (every tool, written by the plugin) and layout.default.txt (the built-in wheels)
-// come from the plugin too; Kease presets are read straight from Kease's own folder.
-const fs = require('fs'), path = require('path');
+const hasNode = typeof require === 'function';
+const fs = hasNode ? require('fs') : null;
+const path = hasNode ? require('path') : null;
 const $ = id => document.getElementById(id);
-const KEASE = path.join(process.env.APPDATA || '', 'Kease');
-let dir = '', catalog = {}, wheels = [], layout = {}, defaults = {}, keaseFolders = [], keaseKeys = {}, cur = '', dirty = false;
+const KEASE = hasNode ? path.join(process.env.APPDATA || '', 'Kease') : '';
+
+let dir = '', catalog = {}, wheels = [], layout = {}, defaults = {};
+let keaseFolders = [], keaseKeys = {};
+let cur = '', selSlice = 0, selTool = -1, curView = 'wheel', dirty = false;
+let hubImgSrc = '', accentHex = '#ff00f0';
+let iniMap = {};
+
+// ---------- color helpers (matching Overlay.cpp SetAccent) ----------
+function hexToRgb(h) {
+  h = h.replace('#', '');
+  if (h.length !== 6) return [255, 0, 240];
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+function rgbToHex(r, g, b) {
+  const c = v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return '#' + c(r) + c(g) + c(b);
+}
+function mixHex(a, b, t) {
+  const A = hexToRgb(a), B = hexToRgb(b);
+  return rgbToHex(A[0] * (1 - t) + B[0] * t, A[1] * (1 - t) + B[1] * t, A[2] * (1 - t) + B[2] * t);
+}
+function shadeHex(a, f) {
+  const A = hexToRgb(a);
+  return rgbToHex(A[0] * f, A[1] * f, A[2] * f);
+}
+function applyAccent(hex) {
+  accentHex = /^#[0-9a-f]{6}$/i.test(hex) ? hex : '#ff00f0';
+  const [r, g, b] = hexToRgb(accentHex);
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  const tint = lum > 0.62 ? shadeHex(accentHex, 0.70) : accentHex;
+  const bright = mixHex(accentHex, '#ffffff', 0.30);
+  const top = mixHex('#23222b', tint, 0.54);
+  const bot = mixHex('#14141a', tint, 0.34);
+  const root = document.documentElement.style;
+  root.setProperty('--accent', accentHex);
+  root.setProperty('--accent-bright', bright);
+  root.setProperty('--accent-top', top);
+  root.setProperty('--accent-bot', bot);
+  root.setProperty('--accent-soft', `rgba(${r},${g},${b},0.16)`);
+  root.setProperty('--accent-line', `rgba(${hexToRgb(bright).join(',')},0.48)`);
+}
+
+function accentFromImage(dataUrl, cb) {
+  const img = new Image();
+  img.onload = () => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const ctx = cv.getContext('2d');
+    ctx.drawImage(img, 0, 0, 64, 64);
+    const d = ctx.getImageData(0, 0, 64, 64).data;
+    const wt = new Float32Array(36), rs = new Float32Array(36), gs = new Float32Array(36), bs = new Float32Array(36);
+    for (let y = 0; y < 64; y++) {
+      for (let x = 0; x < 64; x++) {
+        const dx = x - 32, dy = y - 32;
+        if (dx * dx + dy * dy > 32 * 32) continue;
+        const o = (y * 64 + x) * 4;
+        if (d[o + 3] < 128) continue;
+        const r = d[o] / 255, g = d[o + 1] / 255, b = d[o + 2] / 255;
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b), sat = mx > 0 ? (mx - mn) / mx : 0;
+        if (sat < 0.25 || mx < 0.2) continue;
+        const hue = mx === r ? ((g - b) / (mx - mn) + 6) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4;
+        const k = Math.floor(hue * 6) % 36, s = sat * sat * mx;
+        wt[k] += s; rs[k] += r * s; gs[k] += g * s; bs[k] += b * s;
+      }
+    }
+    let best = -1, bestScore = 0, total = 0;
+    for (let k = 0; k < 36; k++) {
+      total += wt[k];
+      const sc = wt[k] + 0.5 * (wt[(k + 35) % 36] + wt[(k + 1) % 36]);
+      if (sc > bestScore) { bestScore = sc; best = k; }
+    }
+    if (best < 0 || total < 1) return cb('#d8d8de');
+    const r = rs[best] / wt[best], g = gs[best] / wt[best], b = bs[best] / wt[best];
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), sat = Math.max(0.6, (mx - mn) / mx);
+    const ch = c => Math.round(255 * (1 - sat * (mx - c) / (mx - mn + 1e-6)));
+    cb(rgbToHex(ch(r), ch(g), ch(b)));
+  };
+  img.src = dataUrl;
+}
+
+// ---------- wursi.ini ----------
+function parseIni(text) {
+  const out = {};
+  for (let line of (text || '').split(/\r?\n/)) {
+    line = line.trim();
+    if (!line || line[0] === ';' || line[0] === '#' || line[0] === '[') continue;
+    const eq = line.indexOf('=');
+    if (eq > 0) out[line.slice(0, eq).trim().toLowerCase()] = line.slice(eq + 1).trim();
+  }
+  return out;
+}
+function loadIniAndTheme() {
+  iniMap = parseIni(read('wursi.ini') || '');
+  const picName = iniMap.picture || '';
+  const picPath = picName && dir ? path.join(dir, picName) : '';
+  const logoPath = dir ? path.join(dir, 'logo.png') : '';
+  const toDataUrl = p => {
+    try {
+      if (!fs || !p || !fs.existsSync(p)) return '';
+      const ext = path.extname(p).slice(1).toLowerCase() || 'png';
+      return `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,${fs.readFileSync(p).toString('base64')}`;
+    } catch (e) { return ''; }
+  };
+  const picData = toDataUrl(picPath);
+  hubImgSrc = picData || toDataUrl(logoPath);
+  if (iniMap.accent && /^#[0-9a-f]{6}$/i.test(iniMap.accent)) {
+    applyAccent(iniMap.accent);
+  } else if (picData) {
+    accentFromImage(picData, hex => { applyAccent(hex); renderWheel(); });
+  } else {
+    applyAccent('#ff00f0');
+  }
+  syncPrefsUI();
+}
+function writeIniMap(next) {
+  if (!fs || !dir) return;
+  let out = '[wheel]\r\n';
+  const order = ['hotkey', 'holdms', 'scale', 'animspeed', 'animbounce', 'animstagger', 'accent', 'debug', 'picture', 'source', 'crop'];
+  const keys = order.filter(k => next[k] !== undefined && next[k] !== '').concat(
+    Object.keys(next).filter(k => !order.includes(k) && next[k] !== '')
+  );
+  const canon = { holdms: 'holdMs', animspeed: 'animSpeed', animbounce: 'animBounce', animstagger: 'animStagger' };
+  for (const k of keys) out += `${canon[k] || k}=${next[k]}\r\n`;
+  fs.writeFileSync(path.join(dir, 'wursi.ini'), out, 'utf8');
+  iniMap = next;
+}
+function saveIni() {
+  if (!fs || !dir) return;
+  const mods = [...document.querySelectorAll('.mod-chip.on')].map(b => b.dataset.mod);
+  const key = $('prefKey').value || 'Space';
+  const next = Object.assign({}, iniMap, {
+    hotkey: (mods.length ? mods.join('+') + '+' : '') + key,
+    scale: (+$('prefScale').value).toFixed(2),
+    holdms: String(Math.round(+$('prefHold').value)),
+    animspeed: (+$('prefAnimSpeed').value).toFixed(2),
+    animbounce: (+$('prefAnimBounce').value).toFixed(2),
+    animstagger: $('prefAnimStagger').checked ? '1' : '0',
+    debug: $('prefDebug').checked ? '1' : '0'
+  });
+  if ($('prefAutoAccent').checked) delete next.accent;
+  else next.accent = $('prefAccent').value;
+  writeIniMap(next);
+  if (next.accent) applyAccent(next.accent);
+  else loadIniAndTheme();
+  $('prefStatus').textContent = 'Saved · applies on next open (hotkey after AE restart)';
+  renderWheel();
+}
+function syncPrefsUI() {
+  const keys = ['Space', 'Tab', 'Tilde', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), ...'0123456789'.split(''),
+    ...Array.from({ length: 12 }, (_, i) => 'F' + (i + 1))];
+  if (!$('prefKey').options.length) $('prefKey').innerHTML = keys.map(k => `<option value="${k}">${k}</option>`).join('');
+  const hk = (iniMap.hotkey || 'Shift+Space').split('+').map(s => s.trim());
+  const mainKey = hk[hk.length - 1] || 'Space';
+  document.querySelectorAll('.mod-chip').forEach(b => {
+    b.classList.toggle('on', hk.slice(0, -1).some(m => m.toLowerCase() === b.dataset.mod.toLowerCase()));
+  });
+  $('prefKey').value = keys.find(k => k.toLowerCase() === mainKey.toLowerCase()) || 'Space';
+  const sc = parseFloat(iniMap.scale) || 0.7;
+  $('prefScale').value = sc;
+  $('prefScaleVal').textContent = sc.toFixed(2) + '×';
+  const hm = parseInt(iniMap.holdms, 10) || 250;
+  $('prefHold').value = hm;
+  $('prefHoldVal').textContent = hm + ' ms';
+  const as = iniMap.animspeed !== undefined ? parseFloat(iniMap.animspeed) : 1.0;
+  $('prefAnimSpeed').value = isNaN(as) ? 1.0 : as;
+  $('prefAnimSpeedVal').textContent = (isNaN(as) ? 1.0 : as) <= 0.05 ? 'Off' : (+$('prefAnimSpeed').value).toFixed(1) + '×';
+  const ab = iniMap.animbounce !== undefined ? parseFloat(iniMap.animbounce) : 1.55;
+  $('prefAnimBounce').value = isNaN(ab) ? 1.55 : ab;
+  $('prefAnimBounceVal').textContent = (+$('prefAnimBounce').value).toFixed(2);
+  $('prefAnimStagger').checked = iniMap.animstagger !== '0';
+  const auto = !(iniMap.accent && /^#[0-9a-f]{6}$/i.test(iniMap.accent));
+  $('prefAutoAccent').checked = auto;
+  $('prefAccent').disabled = auto;
+  $('prefAccent').value = auto ? accentHex : iniMap.accent;
+  $('prefDebug').checked = iniMap.debug === '1';
+  loadHubCropPreview();
+}
+
+// ---------- Center Image Cropper (in Prefs) ----------
+const HC = { img: null, srcPath: '', ext: '.png', zoom: 1, cx: 0.5, cy: 0.5, dirty: false, dragging: false, lx: 0, ly: 0 };
+const hubCanvas = $('hubCrop'), hctx = hubCanvas.getContext('2d');
+
+function clampHubCrop() {
+  HC.zoom = Math.max(1, Math.min(5, HC.zoom));
+  if (!HC.img) return;
+  const side = Math.min(HC.img.naturalWidth, HC.img.naturalHeight) / HC.zoom;
+  const hx = (side / 2) / HC.img.naturalWidth, hy = (side / 2) / HC.img.naturalHeight;
+  HC.cx = Math.max(hx, Math.min(1 - hx, HC.cx));
+  HC.cy = Math.max(hy, Math.min(1 - hy, HC.cy));
+}
+function drawHubCrop() {
+  hctx.clearRect(0, 0, 224, 224);
+  hctx.fillStyle = '#0a0a0e';
+  hctx.fillRect(0, 0, 224, 224);
+  if (!HC.img) return;
+  const w = HC.img.naturalWidth, h = HC.img.naturalHeight;
+  const side = Math.min(w, h) / HC.zoom;
+  const sx = HC.cx * w - side / 2, sy = HC.cy * h - side / 2;
+  hctx.drawImage(HC.img, sx, sy, side, side, 0, 0, 224, 224);
+}
+function loadHubCropPreview() {
+  const srcName = iniMap.source || '', picName = iniMap.picture || '';
+  const hasCustom = !!(picName && fs && dir && fs.existsSync(path.join(dir, picName)));
+  $('hubRemove').disabled = !hasCustom;
+  const targetFile = (srcName && fs && dir && fs.existsSync(path.join(dir, srcName))) ? path.join(dir, srcName)
+    : hasCustom ? path.join(dir, picName) : (dir ? path.join(dir, 'logo.png') : '');
+  const parts = (iniMap.crop || '').split(',').map(parseFloat);
+  HC.zoom = (srcName && parts.length === 3 && !isNaN(parts[0])) ? parts[0] : 1;
+  HC.cx = (srcName && parts.length === 3 && !isNaN(parts[1])) ? parts[1] : 0.5;
+  HC.cy = (srcName && parts.length === 3 && !isNaN(parts[2])) ? parts[2] : 0.5;
+  HC.srcPath = hasCustom ? targetFile : '';
+  HC.ext = targetFile ? (path.extname(targetFile).toLowerCase() || '.png') : '.png';
+  HC.dirty = false;
+  $('hubApply').disabled = true;
+  $('hubZoom').value = HC.zoom;
+  $('hubZoomVal').textContent = HC.zoom.toFixed(1) + '×';
+  if (!hubImgSrc && !targetFile) { HC.img = null; drawHubCrop(); return; }
+  const img = new Image();
+  img.onload = () => { HC.img = img; clampHubCrop(); drawHubCrop(); };
+  if (fs && targetFile && fs.existsSync(targetFile)) {
+    const ext = path.extname(targetFile).slice(1).toLowerCase() || 'png';
+    img.src = `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,${fs.readFileSync(targetFile).toString('base64')}`;
+  } else {
+    img.src = hubImgSrc;
+  }
+}
+$('hubPick').addEventListener('click', () => $('hubFile').click());
+$('hubFile').addEventListener('change', e => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      HC.img = img;
+      HC.srcPath = f.path || '';
+      HC.ext = (path && f.name ? path.extname(f.name).toLowerCase() : '.png') || '.png';
+      HC.zoom = 1; HC.cx = 0.5; HC.cy = 0.5; HC.dirty = true;
+      $('hubZoom').value = 1; $('hubZoomVal').textContent = '1.0×';
+      $('hubApply').disabled = false;
+      clampHubCrop(); drawHubCrop();
+    };
+    img.src = r.result;
+  };
+  r.readAsDataURL(f);
+});
+$('hubZoom').addEventListener('input', e => {
+  HC.zoom = +e.target.value;
+  $('hubZoomVal').textContent = HC.zoom.toFixed(1) + '×';
+  HC.dirty = true;
+  if (HC.img) $('hubApply').disabled = false;
+  clampHubCrop(); drawHubCrop();
+});
+hubCanvas.addEventListener('pointerdown', e => {
+  if (!HC.img) return;
+  HC.dragging = true; HC.lx = e.clientX; HC.ly = e.clientY;
+  hubCanvas.setPointerCapture(e.pointerId);
+});
+hubCanvas.addEventListener('pointermove', e => {
+  if (!HC.dragging || !HC.img) return;
+  const rect = hubCanvas.getBoundingClientRect();
+  const side = Math.min(HC.img.naturalWidth, HC.img.naturalHeight) / HC.zoom;
+  HC.cx -= ((e.clientX - HC.lx) / rect.width) * (side / HC.img.naturalWidth);
+  HC.cy -= ((e.clientY - HC.ly) / rect.height) * (side / HC.img.naturalHeight);
+  HC.lx = e.clientX; HC.ly = e.clientY;
+  HC.dirty = true; $('hubApply').disabled = false;
+  clampHubCrop(); drawHubCrop();
+});
+hubCanvas.addEventListener('pointerup', () => { HC.dragging = false; });
+hubCanvas.addEventListener('wheel', e => {
+  if (!HC.img) return;
+  e.preventDefault();
+  HC.zoom = Math.max(1, Math.min(5, HC.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+  $('hubZoom').value = HC.zoom; $('hubZoomVal').textContent = HC.zoom.toFixed(1) + '×';
+  HC.dirty = true; $('hubApply').disabled = false;
+  clampHubCrop(); drawHubCrop();
+}, { passive: false });
+
+$('hubApply').addEventListener('click', () => {
+  if (!HC.img || !fs || !dir) return;
+  // Bake 512x512 cropped PNG for picture.png
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 512;
+  const w = HC.img.naturalWidth, h = HC.img.naturalHeight, side = Math.min(w, h) / HC.zoom;
+  cv.getContext('2d').drawImage(HC.img, HC.cx * w - side / 2, HC.cy * h - side / 2, side, side, 0, 0, 512, 512);
+  const b64 = cv.toDataURL('image/png').replace(/^data:image\/png;base64,/, '');
+  fs.writeFileSync(path.join(dir, 'picture.png'), Buffer.from(b64, 'base64'));
+  const next = Object.assign({}, iniMap, {
+    picture: 'picture.png',
+    crop: `${HC.zoom.toFixed(4)},${HC.cx.toFixed(4)},${HC.cy.toFixed(4)}`
+  });
+  // Keep original source file (supports animated GIFs and future re-cropping)
+  if (HC.srcPath && fs.existsSync(HC.srcPath)) {
+    const srcName = 'picture-src' + HC.ext;
+    const dst = path.join(dir, srcName);
+    if (path.resolve(HC.srcPath).toLowerCase() !== path.resolve(dst).toLowerCase()) {
+      if (iniMap.source && iniMap.source !== srcName) { try { fs.unlinkSync(path.join(dir, iniMap.source)); } catch (e) {} }
+      try { fs.copyFileSync(HC.srcPath, dst); } catch (e) {}
+    }
+    next.source = srcName;
+  } else delete next.source;
+  writeIniMap(next);
+  loadIniAndTheme();
+  renderWheel();
+  $('prefStatus').textContent = 'Center image updated · applies on next Shift+Space';
+});
+$('hubRemove').addEventListener('click', () => {
+  if (!fs || !dir) return;
+  if (iniMap.picture) { try { fs.unlinkSync(path.join(dir, iniMap.picture)); } catch (e) {} }
+  if (iniMap.source) { try { fs.unlinkSync(path.join(dir, iniMap.source)); } catch (e) {} }
+  const next = Object.assign({}, iniMap);
+  delete next.picture; delete next.source; delete next.crop;
+  writeIniMap(next);
+  loadIniAndTheme();
+  renderWheel();
+  $('prefStatus').textContent = 'Center image removed · back to default logo';
+});
 
 // ---------- layout.txt ----------
 function parseLayout(text) {
@@ -107,7 +1198,7 @@ function parseLayout(text) {
     if (!w) continue;
     if (line.startsWith('slice')) {
       const off = line[5] === '-';
-      w.push(g = { label: line.slice(off ? 6 : 5).split('|')[0].trim(), on: !off, tools: [], open: true });
+      w.push(g = { label: line.slice(off ? 6 : 5).split('|')[0].trim(), on: !off, tools: [], open: false });
       continue;
     }
     if (!g) continue;
@@ -116,7 +1207,6 @@ function parseLayout(text) {
   }
   return out;
 }
-
 function serialize() {
   let s = '# Wursi layout. Edit it in Window > Extensions > Wursi, or by hand:\n' +
           '#   [wheel]  /  slice Label  /  tool-id | Label   (a leading - switches off)\n';
@@ -129,11 +1219,12 @@ function serialize() {
   }
   return s;
 }
+const clean = s => s.replace(/[|\r\n\[\]]/g, '').trim();
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-const clean = s => s.replace(/[|\r\n\[\]]/g, '').trim();  // the file's separators can't go in a label
-
-// ---------- curves ----------
+// ---------- curves & icons ----------
 const CURVE = /^curve:([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)$/;
+const GEAR_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
 function bez(x1, y1, x2, y2) {
   x1 = Math.max(0.001, x1); x2 = Math.min(0.999, x2);
   return [{ t: 0, v: 0, outInf: x1, outSpeed: y1 / x1, outType: 0 },
@@ -144,7 +1235,6 @@ function keysOf(id) {
   if (m) return bez(+m[1], +m[2], +m[3], +m[4]);
   return id.startsWith('kease:') ? keaseKeys[id.slice(6)] || null : null;
 }
-// Same drawing as the plugin's CurveSvg: value over time, fitted to the curve's own value range.
 function curvePath(k, X, Y) {
   let d = `M${X(k[0].t)} ${Y(k[0].v)}`;
   for (let i = 0; i + 1 < k.length; i++) {
@@ -168,15 +1258,19 @@ function curveSvg(k) {
 function iconOf(id) {
   const k = keysOf(id);
   if (k) return curveSvg(k);
-  return (catalog[id] && catalog[id].svg) || '<svg viewBox="0 0 24 24"></svg>';
+  if (catalog[id] && catalog[id].svg) return catalog[id].svg;
+  if (id === 'settings') return GEAR_SVG;
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/></svg>';
 }
 const nameOf = id => (catalog[id] && (catalog[id].label || catalog[id].tip)) ||
-  (id.startsWith('kease:') ? id.slice(id.lastIndexOf('/') + 1) : id.startsWith('curve:') ? 'Ease' : id);
+  (id === 'settings' ? 'Settings' : id.startsWith('kease:') ? id.slice(id.lastIndexOf('/') + 1) : id.startsWith('curve:') ? 'Ease' : id);
+const tipOf = id => (catalog[id] && catalog[id].tip) || (id.startsWith('kease:') ? 'Kease preset' : id.startsWith('curve:') ? 'Ease curve' : '');
 
 // ---------- Kease ----------
 const TYPES = { 6612: 1, 6613: 0, 6614: 2 };
 function loadKease() {
   keaseFolders = []; keaseKeys = {};
+  if (!fs || !KEASE) return;
   const root = path.join(KEASE, 'Presets');
   if (!fs.existsSync(root)) return;
   let order = [];
@@ -194,7 +1288,7 @@ function loadKease() {
         if (keys.length < 2) continue;
         keaseKeys[folder + '/' + name] = keys;
         presets.push({ name, index: j.index || 0 });
-      } catch (e) {}  // a preset Kease itself couldn't use either
+      } catch (e) {}
     }
     presets.sort((a, b) => a.index - b.index);
     if (presets.length) keaseFolders.push({ folder, presets: presets.map(p => p.name) });
@@ -202,7 +1296,7 @@ function loadKease() {
 }
 
 // ---------- load / save ----------
-function read(name) { try { return fs.readFileSync(path.join(dir, name), 'utf8'); } catch (e) { return null; } }
+function read(name) { try { return fs && dir ? fs.readFileSync(path.join(dir, name), 'utf8') : null; } catch (e) { return null; } }
 
 function load() {
   const cat = read('catalog.txt'), def = read('layout.default.txt');
@@ -211,6 +1305,7 @@ function load() {
     $('msg').textContent = 'Open the wheel in After Effects once (it writes its tool list next to the plugin), then reopen this panel.';
     return;
   }
+  $('msg').style.display = 'none';
   catalog = {}; wheels = [];
   for (const line of cat.split(/\r?\n/)) {
     const f = line.split('\t');
@@ -221,139 +1316,568 @@ function load() {
   layout = parseLayout(read('layout.txt') || def);
   for (const w of wheels) if (!layout[w.key] || !layout[w.key].length) layout[w.key] = JSON.parse(JSON.stringify(defaults[w.key] || []));
   loadKease();
-  $('wheel').innerHTML = wheels.map(w => `<option value="${w.key}">${w.name}</option>`).join('');
-  $('addKease').innerHTML = '<option value="">+ Kease folder…</option>' +
-    keaseFolders.map((f, i) => `<option value="${i}">${esc(f.folder)} (${f.presets.length})</option>`).join('');
-  cur = cur && layout[cur] ? cur : wheels[0].key;
+  loadIniAndTheme();
+  $('wheel').innerHTML = wheels.map(w => `<option value="${w.key}">${esc(w.name)}</option>`).join('');
+  cur = cur && layout[cur] ? cur : (wheels.find(w => w.key === 'shape') || wheels[0]).key;
   $('wheel').value = cur;
+  selSlice = 0; selTool = -1;
   setDirty(false);
   render();
 }
 
 function save() {
-  fs.writeFileSync(path.join(dir, 'layout.txt'), serialize(), 'utf8');
+  if (fs && dir) fs.writeFileSync(path.join(dir, 'layout.txt'), serialize(), 'utf8');
   setDirty(false);
-  $('status').textContent = 'Saved: the wheel uses it next time it opens';
+  const st = $('status');
+  st.className = 'saved';
+  st.textContent = 'Saved · applies next time wheel opens';
 }
-
-function setDirty(d) { dirty = d; $('save').disabled = !d; $('status').textContent = d ? 'Unsaved changes' : ''; }
+function setDirty(d) {
+  dirty = d;
+  $('save').disabled = !d;
+  updateStatus();
+}
 function changed() { setDirty(true); render(); }
 
-// ---------- list ----------
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-
-function kind(g) {
+function isAnchorGrid(g) {
+  const on = g.tools.filter(t => t.on);
+  return on.length === 9 && on.every(t => t.id.startsWith('anchor_'));
+}
+function kindOf(g) {
   const on = g.tools.filter(t => t.on);
   if (!g.on) return 'off';
-  if (!on.length) return 'empty: hidden';
-  if (on.length === 1) return 'direct: fires on release';
-  if (on.length === 9 && on.every(t => t.id.startsWith('anchor_'))) return '3×3 grid';
+  if (!on.length) return 'empty';
+  if (on.length === 1) return 'direct';
+  if (isAnchorGrid(g)) return '3×3 grid';
   return on.length + ' tools';
 }
+function sliceTitle(g) {
+  return g.label || (g.tools[0] ? nameOf(g.tools[0].id) : 'Untitled');
+}
+function updateStatus() {
+  const gs = layout[cur] || [];
+  const activeCount = gs.filter(g => g.on && g.tools.some(t => t.on)).length;
+  const st = $('status');
+  st.className = activeCount > 12 ? 'warn' : '';
+  if (activeCount > 12) st.textContent = `${activeCount} / 12 slices · past 12 gets tight`;
+  else if (dirty) st.textContent = `${activeCount} / 12 slices · unsaved changes`;
+  else st.textContent = `${activeCount} / 12 slices · optimal`;
+}
 
-function addOptions() {
-  const tools = Object.keys(catalog).filter(id => !id.startsWith('curve:')).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
-  const eases = Object.keys(catalog).filter(id => id.startsWith('curve:'));
-  let h = '<option value="">+ Tool…</option><option value="new-curve">New ease curve…</option><optgroup label="Tools">' +
-    tools.map(id => `<option value="${esc(id)}">${esc(nameOf(id))}${catalog[id].label && catalog[id].tip ? ' · ' + esc(catalog[id].tip) : ''}</option>`).join('') +
-    '</optgroup><optgroup label="Eases">' + eases.map(id => `<option value="${esc(id)}">${esc(nameOf(id))}</option>`).join('') + '</optgroup>';
-  for (const f of keaseFolders)
-    h += `<optgroup label="Kease: ${esc(f.folder)}">` +
-      f.presets.map(p => `<option value="${esc('kease:' + f.folder + '/' + p)}">${esc(p)}</option>`).join('') + '</optgroup>';
-  return h;
+// ---------- SVG geometry for Smoked Obsidian Glass interactive wheel ----------
+const PI = Math.PI;
+const polar = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
+const pt = p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`;
+function wedgePath(a0, a1, rIn, rOut, gap, cr) {
+  const gi = gap / 2 / rIn, go = gap / 2 / rOut;
+  const ai0 = a0 + gi, ai1 = a1 - gi, ao0 = a0 + go, ao1 = a1 - go;
+  const ci = Math.min(cr, (rOut - rIn) * 0.35, Math.max(1.8, (ai1 - ai0) * rIn * 0.35));
+  const co = Math.min(cr, (rOut - rIn) * 0.35, Math.max(1.8, (ao1 - ao0) * rOut * 0.35));
+  const di = ci / rIn, do_ = co / rOut;
+  const lO = (ao1 - ao0 - 2 * do_) > PI ? 1 : 0, lI = (ai1 - ai0 - 2 * di) > PI ? 1 : 0;
+  return `M${pt(polar(rIn + ci, ai0))} L${pt(polar(rOut - co, ao0))} Q${pt(polar(rOut, ao0))} ${pt(polar(rOut, ao0 + do_))} A${rOut} ${rOut} 0 ${lO} 1 ${pt(polar(rOut, ao1 - do_))} Q${pt(polar(rOut, ao1))} ${pt(polar(rOut - co, ao1))} L${pt(polar(rIn + ci, ai1))} Q${pt(polar(rIn, ai1))} ${pt(polar(rIn, ai1 - di))} A${rIn} ${rIn} 0 ${lI} 0 ${pt(polar(rIn, ai0 + di))} Q${pt(polar(rIn, ai0))} ${pt(polar(rIn + ci, ai0))}Z`;
+}
+
+function renderWheel() {
+  const all = layout[cur] || [];
+  if (selSlice >= all.length) selSlice = Math.max(0, all.length - 1);
+  const enabled = all.map((g, gi) => ({ g, gi })).filter(x => x.g.on && x.g.tools.some(t => t.on));
+  const hidden = all.map((g, gi) => ({ g, gi })).filter(x => !x.g.on || !x.g.tools.some(t => t.on));
+  const svg = $('wheelSvg');
+  const n = enabled.length;
+
+  const rHub = 48, rIn = 60, rOut = 136, gap = 4.6, cr = 7.5;
+  const topCol = getComputedStyle(document.documentElement).getPropertyValue('--accent-top').trim() || '#931190';
+  const botCol = getComputedStyle(document.documentElement).getPropertyValue('--accent-bot').trim() || '#571158';
+  const brightCol = getComputedStyle(document.documentElement).getPropertyValue('--accent-bright').trim() || '#ff5cf6';
+
+  let h = `<defs>
+    <radialGradient id="wSh"><stop offset="0%" stop-color="#000" stop-opacity=".40"/><stop offset="85%" stop-color="#000" stop-opacity=".40"/><stop offset="100%" stop-color="#000" stop-opacity="0"/></radialGradient>
+    <linearGradient id="wRest" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#16161c" stop-opacity=".95"/><stop offset="100%" stop-color="#0c0c10" stop-opacity=".97"/></linearGradient>
+    <linearGradient id="wSub" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#191920" stop-opacity=".96"/><stop offset="100%" stop-color="#0e0e13" stop-opacity=".98"/></linearGradient>
+    <linearGradient id="wAct" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${topCol}" stop-opacity=".95"/><stop offset="100%" stop-color="${botCol}" stop-opacity=".97"/></linearGradient>
+    <linearGradient id="wBev" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fff" stop-opacity=".22"/><stop offset="55%" stop-color="#fff" stop-opacity=".10"/><stop offset="100%" stop-color="#fff" stop-opacity=".05"/></linearGradient>
+    <radialGradient id="wVig" cx="50%" cy="44%" r="56%"><stop offset="0%" stop-color="#0e0e13" stop-opacity=".42"/><stop offset="100%" stop-color="#08080b" stop-opacity=".88"/></radialGradient>
+    <clipPath id="wHubClip"><circle r="${rHub}"/></clipPath>
+  </defs>
+  <circle r="${rOut + 16}" fill="url(#wSh)"/>`;
+
+  let activeMid = null, activeEntry = null;
+  if (!n) {
+    h += `<circle r="${(rIn + rOut) / 2}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" stroke-width="2"/>
+          <text y="4" text-anchor="middle" font-size="11" fill="#8e8e9d">No active slices</text>`;
+  } else {
+    const step = 2 * PI / n;
+    enabled.forEach(({ g, gi }, i) => {
+      const mid = -PI / 2 + i * step, isAct = gi === selSlice;
+      if (isAct) { activeMid = mid; activeEntry = { g, gi }; }
+      const lift = isAct ? 4.5 : 0;
+      const dx = Math.cos(mid) * lift, dy = Math.sin(mid) * lift;
+      h += `<g class="w-slice" data-gi="${gi}" transform="translate(${dx.toFixed(1)},${dy.toFixed(1)})">`;
+      if (n === 1) {
+        h += `<circle r="${(rIn + rOut) / 2}" fill="none" stroke="${isAct ? 'url(#wAct)' : 'url(#wRest)'}" stroke-width="${rOut - rIn}"/>`;
+      } else {
+        const d = wedgePath(mid - step / 2, mid + step / 2, rIn, rOut, gap, cr);
+        h += `<path class="${isAct ? '' : 'w-fill-rest'}" d="${d}" fill="${isAct ? 'url(#wAct)' : 'url(#wRest)'}" stroke="${isAct ? brightCol : 'url(#wBev)'}" stroke-width="${isAct ? 1.55 : 0.95}"/>`;
+      }
+      const onTools = g.tools.filter(t => t.on);
+      const [cx, cy] = polar((rIn + rOut) / 2, mid);
+      if (onTools.length === 1 && keysOf(onTools[0].id) && !g.label) {
+        h += `<g transform="translate(${(cx - 11).toFixed(1)},${(cy - 11).toFixed(1)}) scale(.92)" color="#ffffff">${curveSvg(keysOf(onTools[0].id)).replace('<svg', '<svg width="24" height="24"')}</g>`;
+      } else {
+        const lbl = sliceTitle(g);
+        const fs = n > 10 ? 9.5 : 11;
+        const maxCh = n > 10 ? 7 : 10;
+        const txt = lbl.length > maxCh ? lbl.slice(0, maxCh - 1) + '…' : lbl;
+        h += `<text x="${cx.toFixed(1)}" y="${(cy + 3.5).toFixed(1)}" text-anchor="middle" font-size="${fs}" font-weight="600" fill="${isAct ? '#fff' : '#e4e4ee'}" style="pointer-events:none">${esc(txt)}</text>`;
+      }
+      h += `</g>`;
+    });
+
+    // Fan out outer tool petals (or mini 3x3 grid) for the selected slice!
+    if (activeEntry) {
+      const g = activeEntry.g;
+      const enabledTools = g.tools.map((t, ti) => ({ t, ti })).filter(x => x.t.on);
+      if (enabledTools.length > 1) {
+        if (isAnchorGrid(g)) {
+          const [pcx, pcy] = polar(176, activeMid);
+          const bx = Math.max(-175, Math.min(175, pcx)), by = Math.max(-175, Math.min(175, pcy));
+          const sz = 78, tile = 21, gp = 3;
+          h += `<g transform="translate(${bx.toFixed(1)},${by.toFixed(1)})">
+            <rect x="${-sz/2}" y="${-sz/2}" width="${sz}" height="${sz}" rx="10" fill="#16161c" fill-opacity=".95" stroke="url(#wBev)" stroke-width="1"/>`;
+          enabledTools.forEach(({ t, ti }, j) => {
+            const tx = (j % 3 - 1) * (tile + gp), ty = (Math.floor(j / 3) - 1) * (tile + gp);
+            const on = ti === selTool;
+            h += `<g class="w-tile" data-ti="${ti}">
+              <rect x="${tx - tile/2}" y="${ty - tile/2}" width="${tile}" height="${tile}" rx="5" fill="${on ? 'url(#wAct)' : 'rgba(255,255,255,0.06)'}" stroke="${on ? brightCol : 'rgba(255,255,255,0.1)'}" stroke-width="${on ? 1.2 : 0.7}"/>
+              <g transform="translate(${tx - 6},${ty - 6}) scale(.5)" color="#fff" style="pointer-events:none">${iconOf(t.id).replace('<svg', '<svg width="24" height="24"')}</g>
+            </g>`;
+          });
+          h += `</g>`;
+        } else {
+          const m = enabledTools.length;
+          const sStep = Math.min(20.5 * PI / 180, 1.85 * PI / m);
+          const rS0 = 148, rS1 = 202;
+          enabledTools.forEach(({ t, ti }, j) => {
+            const a = activeMid + (j - (m - 1) / 2) * sStep;
+            const on = ti === selTool;
+            const lift = on ? 3.5 : 0;
+            const dx = Math.cos(a) * lift, dy = Math.sin(a) * lift;
+            const d = wedgePath(a - sStep / 2, a + sStep / 2, rS0, rS1, 4.2, 6);
+            const [cx, cy] = polar((rS0 + rS1) / 2, a);
+            const lbl = t.label || nameOf(t.id);
+            const short = lbl.length > 9 ? lbl.slice(0, 8) + '…' : lbl;
+            h += `<g class="w-petal" data-ti="${ti}" transform="translate(${dx.toFixed(1)},${dy.toFixed(1)})">
+              <path class="w-pfill" d="${d}" fill="${on ? 'url(#wAct)' : 'url(#wSub)'}" stroke="${on ? brightCol : 'url(#wBev)'}" stroke-width="${on ? 1.45 : 0.9}"/>
+              <g transform="translate(${(cx - 7.5).toFixed(1)},${(cy - 15).toFixed(1)}) scale(.62)" color="#fff" style="pointer-events:none">${iconOf(t.id).replace('<svg', '<svg width="24" height="24"')}</g>
+              <text x="${cx.toFixed(1)}" y="${(cy + 13).toFixed(1)}" text-anchor="middle" font-size="8.6" font-weight="500" fill="${on ? '#fff' : '#d8d8e4'}" style="pointer-events:none">${esc(short)}</text>
+            </g>`;
+          });
+        }
+      }
+    }
+  }
+
+  // Center Hub (user picture/logo + directional pointer arc + selected slice info)
+  const curG = all[selSlice];
+  const hubTitle = curG ? sliceTitle(curG) : (wheels.find(w => w.key === cur)?.name || 'Wheel');
+  const hubSub = curG ? kindOf(curG) : `${n} slices`;
+  h += `<g class="w-hub">
+    <circle r="${rHub}" fill="#131318"/>`;
+  if (hubImgSrc) {
+    h += `<image href="${hubImgSrc}" x="${-rHub}" y="${-rHub}" width="${rHub * 2}" height="${rHub * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#wHubClip)" opacity=".55"/>
+          <circle r="${rHub}" fill="url(#wVig)"/>`;
+  }
+  h += `<circle r="${rHub}" fill="none" stroke="url(#wBev)" stroke-width="1.1"/>
+        <circle r="${rHub + 2}" fill="none" stroke="${brightCol}" stroke-opacity=".35" stroke-width="1.2"/>`;
+  if (activeMid !== null) {
+    const pR = rHub + 2, pa0 = activeMid - 0.34, pa1 = activeMid + 0.34;
+    h += `<path d="M${pt(polar(pR, pa0))} A${pR} ${pR} 0 0 1 ${pt(polar(pR, pa1))}" fill="none" stroke="${brightCol}" stroke-width="2.6" stroke-linecap="round"/>`;
+  }
+  const hTxt = hubTitle.length > 11 ? hubTitle.slice(0, 10) + '…' : hubTitle;
+  h += `<text y="-2" text-anchor="middle" font-size="11.5" font-weight="600" fill="#fff" style="pointer-events:none">${esc(hTxt)}</text>
+        <text y="12" text-anchor="middle" font-size="8.5" fill="#9c9cab" style="pointer-events:none">${esc(hubSub)}</text>
+      </g>`;
+
+  // Floating + Add Slice button in lower-right corner of stage
+  h += `<g class="w-add-fab" id="wheelAddBtn" transform="translate(182, 178)">
+    <title>Add new slice to this wheel</title>
+    <circle r="17" fill="#181820" stroke="${brightCol}" stroke-opacity=".55" stroke-width="1.2"/>
+    <text y="5" text-anchor="middle" font-size="18" font-weight="500" fill="#fff" style="pointer-events:none">+</text>
+  </g>`;
+
+  svg.innerHTML = h;
+
+  // Hidden/empty slices quick chips
+  $('hiddenStrip').innerHTML = hidden.map(({ g, gi }) =>
+    `<button class="hidden-chip${gi === selSlice ? ' sel' : ''}" data-gi="${gi}" title="Hidden slice — click to edit or enable">
+      <span>○</span><span>${esc(sliceTitle(g))}</span>
+    </button>`
+  ).join('');
+}
+
+// ---------- Selected Slice Inspector ----------
+function renderInspector() {
+  const all = layout[cur] || [];
+  const box = $('inspector');
+  if (!all.length) {
+    box.innerHTML = `<div class="empty-box">This wheel has no slices yet.<br><br><button class="btn primary sm" id="emptyAdd">+ Add First Slice</button></div>`;
+    return;
+  }
+  if (selSlice < 0 || selSlice >= all.length) selSlice = 0;
+  const g = all[selSlice];
+  const n = all.length;
+  const k = kindOf(g);
+
+  box.innerHTML = `
+    <div class="insp-card">
+      <div class="insp-head">
+        <input class="text-in" id="inspName" type="text" value="${esc(g.label)}" placeholder="${esc(g.tools[0] ? nameOf(g.tools[0].id) : 'Slice name')}" aria-label="Slice name">
+        <span class="badge${g.on && g.tools.some(t => t.on) ? ' accent' : ''}">${esc(k)}</span>
+        <label class="switch" title="Enable or hide this slice"><input id="inspOn" type="checkbox" ${g.on ? 'checked' : ''}><span></span></label>
+      </div>
+      <div class="insp-meta">
+        <span>Slice ${selSlice + 1} of ${n}</span>
+        <div class="insp-actions">
+          <button class="btn sm" id="moveCCW" title="Move counter-clockwise" ${n < 2 ? 'disabled' : ''}>◀ CCW</button>
+          <button class="btn sm" id="moveCW" title="Move clockwise" ${n < 2 ? 'disabled' : ''}>CW ▶</button>
+          <button class="btn sm danger" id="delSlice" title="Delete this slice">Delete</button>
+        </div>
+      </div>
+      <div class="tool-list" id="inspTools">
+        ${g.tools.length ? g.tools.map((t, ti) => `
+          <div class="tool-row${t.on ? '' : ' off'}${ti === selTool ? ' sel' : ''}" data-ti="${ti}" draggable="true" tabindex="0" title="${esc(tipOf(t.id) || t.id)}">
+            <span class="grip" aria-hidden="true">⋮⋮</span>
+            <span class="t-ico">${iconOf(t.id)}</span>
+            <input class="t-in" data-act="tlabel" value="${esc(t.label)}" placeholder="${esc(nameOf(t.id))}" aria-label="Tool label">
+            ${CURVE.test(t.id) ? '<button class="t-btn" data-act="tcurve" title="Edit ease curve">✎</button>' : ''}
+            <label class="switch" title="Enable or hide this tool"><input data-act="ton" type="checkbox" ${t.on ? 'checked' : ''}><span></span></label>
+            <button class="t-btn del" data-act="tdel" title="Remove tool">✕</button>
+          </div>
+        `).join('') : '<div class="empty-box">No tools in this slice yet. Add one below (1 tool = direct action, 2+ = outer ring).</div>'}
+      </div>
+      <div class="add-bar">
+        <button class="btn sm" id="inspAddTool">+ Add Tool / Ease / Kease…</button>
+        <button class="btn sm fit" id="inspAddCurve">+ Curve</button>
+      </div>
+    </div>
+  `;
+}
+
+// ---------- List View (all groups & cross-group drag) ----------
+function renderList() {
+  const gs = layout[cur] || [];
+  $('groups').innerHTML = gs.map((g, gi) => `
+    <section class="group${g.on ? '' : ' off'}${g.open ? '' : ' collapsed'}${gi === selSlice ? ' active-g' : ''}" data-g="${gi}" draggable="true">
+      <div class="ghead" tabindex="0">
+        <span class="grip" aria-hidden="true">⋮⋮</span>
+        <label class="switch"><input type="checkbox" data-act="gon" ${g.on ? 'checked' : ''}><span></span></label>
+        <input class="t-in" type="text" data-act="glabel" value="${esc(g.label)}" placeholder="${esc(g.tools[0] ? nameOf(g.tools[0].id) : 'Group')}">
+        <span class="badge">${esc(kindOf(g))}</span>
+        <button class="t-btn" data-act="gopen">${g.open ? '▾' : '▸'}</button>
+        <button class="t-btn del" data-act="gdel">✕</button>
+      </div>
+      <div class="gtools">
+        ${g.tools.map((t, ti) => `
+          <div class="tool-row${t.on ? '' : ' off'}" data-t="${ti}" draggable="true" tabindex="0" title="${esc(t.id)}">
+            <span class="grip">⋮⋮</span>
+            <span class="t-ico">${iconOf(t.id)}</span>
+            <input class="t-in" data-act="tlabel" value="${esc(t.label)}" placeholder="${esc(nameOf(t.id))}">
+            ${CURVE.test(t.id) ? '<button class="t-btn" data-act="tcurve">✎</button>' : ''}
+            <label class="switch"><input type="checkbox" data-act="ton" ${t.on ? 'checked' : ''}><span></span></label>
+            <button class="t-btn del" data-act="tdel">✕</button>
+          </div>
+        `).join('')}
+        <button class="btn sm" data-act="gaddtool" style="margin-top:3px;">+ Add tool to ${esc(sliceTitle(g))}…</button>
+      </div>
+    </section>
+  `).join('');
 }
 
 function render() {
-  const gs = layout[cur], opts = addOptions();
-  $('groups').innerHTML = gs.map((g, gi) => `
-    <section class="group${g.on ? '' : ' off'}${g.open ? '' : ' collapsed'}" data-g="${gi}" draggable="true">
-      <div class="ghead" tabindex="0" title="Drag, or Alt+↑/↓, to reorder">
-        <span class="grip" aria-hidden="true">⋮⋮</span>
-        <input type="checkbox" data-act="gon" ${g.on ? 'checked' : ''} aria-label="Show this group">
-        <input type="text" data-act="glabel" value="${esc(g.label)}" placeholder="${esc(g.tools[0] ? nameOf(g.tools[0].id) : 'Group')}" aria-label="Group name">
-        <span class="badge">${kind(g)}</span>
-        <button class="icon" data-act="gopen" aria-label="${g.open ? 'Collapse' : 'Expand'}">${g.open ? '▾' : '▸'}</button>
-        <button class="icon" data-act="gdel" aria-label="Delete group">✕</button>
-      </div>
-      <div class="tools">
-        ${g.tools.map((t, ti) => `
-          <div class="tool${t.on ? '' : ' off'}" data-t="${ti}" draggable="true" tabindex="0" title="${esc(t.id)}">
-            <span class="grip" aria-hidden="true">⋮⋮</span>
-            <input type="checkbox" data-act="ton" ${t.on ? 'checked' : ''} aria-label="Show this tool">
-            ${iconOf(t.id)}
-            <input type="text" class="name" data-act="tlabel" value="${esc(t.label)}" placeholder="${esc(nameOf(t.id))}" aria-label="Tool name">
-            ${CURVE.test(t.id) ? '<button class="icon" data-act="tcurve" aria-label="Edit curve">✎</button>' : ''}
-            <button class="icon" data-act="tdel" aria-label="Delete tool">✕</button>
-          </div>`).join('')}
-        <div class="add"><select data-act="tadd" aria-label="Add a tool">${opts}</select></div>
-      </div>
-    </section>`).join('');
-  preview();
+  updateStatus();
+  renderWheel();
+  renderInspector();
+  if (curView === 'list') renderList();
 }
 
-// The wheel as it will open: enabled groups clockwise from the top (the plugin's own order and angles).
-function preview(hot) {
-  const gs = layout[cur].filter(g => g.on && g.tools.some(t => t.on)), n = gs.length, svg = $('preview');
-  $('status').textContent = n > 12 ? `${n} slices: past 12 they get hard to hit` : dirty ? 'Unsaved changes' : $('status').textContent;
-  if (!n) { svg.innerHTML = '<text>empty: the built-in wheel</text>'; return; }
-  const R0 = 38, R1 = 104, gap = 0.035, P = (r, a) => `${(r * Math.cos(a)).toFixed(1)} ${(r * Math.sin(a)).toFixed(1)}`;
-  let h = '<circle r="34" fill="#151517" stroke="#ff00f0" stroke-width="1.5"/>';
-  gs.forEach((g, i) => {
-    const step = 2 * Math.PI / n, mid = -Math.PI / 2 + i * step, a0 = mid - step / 2 + gap, a1 = mid + step / 2 - gap;
-    const large = a1 - a0 > Math.PI ? 1 : 0, gi = layout[cur].indexOf(g);
-    h += n === 1 ? `<circle r="71" fill="none" stroke="${gi === hot ? '#ff00f0' : '#332e33'}" stroke-width="66"/>`
-      : `<path d="M${P(R0, a0)} A${R0} ${R0} 0 ${large} 1 ${P(R0, a1)} L${P(R1, a1)} A${R1} ${R1} 0 ${large} 0 ${P(R1, a0)}Z" fill="${gi === hot ? '#ff00f0' : '#332e33'}"/>`;
-    const on = g.tools.filter(t => t.on), c = [71 * Math.cos(mid), 71 * Math.sin(mid)];
-    if (on.length === 1 && keysOf(on[0].id) && !g.label) {
-      h += `<g transform="translate(${c[0] - 9} ${c[1] - 9}) scale(.75)" color="#eee">${curveSvg(keysOf(on[0].id)).replace('<svg', '<svg width="24" height="24"')}</g>`;
-    } else {
-      const label = g.label || nameOf(on[0].id);
-      h += `<text x="${c[0].toFixed(1)}" y="${c[1].toFixed(1)}">${esc(label.length > 11 ? label.slice(0, 10) + '…' : label)}</text>`;
+// ---------- Searchable Picker Modal (Add Tool / Add Slice / Add Kease Folder) ----------
+let pickMode = 'tool', pickTargetGi = 0, pickTab = 'all';
+
+function openPicker(mode, gi) {
+  pickMode = mode; // 'tool' | 'slice' | 'kease-folder'
+  pickTargetGi = gi;
+  pickTab = mode === 'kease-folder' ? 'kease' : 'all';
+  $('pickerTitle').textContent = mode === 'slice' ? 'Add New Slice' : mode === 'kease-folder' ? 'Add Kease Folder as Slice' : `Add Tool to "${sliceTitle(layout[cur][gi])}"`;
+  $('pickSearch').value = '';
+  const tabs = mode === 'kease-folder'
+    ? [['kease', 'Kease Folders']]
+    : [['all', 'All'], ['tools', 'Tools'], ['eases', 'Eases'], ...(keaseFolders.length ? [['kease', 'Kease']] : [])];
+  $('pickTabs').innerHTML = tabs.map(([k, lbl]) => `<button data-tab="${k}" class="${k === pickTab ? 'on' : ''}">${lbl}</button>`).join('');
+  renderPickList();
+  $('pickerDlg').showModal();
+  setTimeout(() => $('pickSearch').focus(), 20);
+}
+
+function renderPickList() {
+  const q = $('pickSearch').value.trim().toLowerCase();
+  const match = (a, b) => !q || a.toLowerCase().includes(q) || (b || '').toLowerCase().includes(q);
+  let html = '';
+
+  if (pickMode === 'slice' && pickTab === 'all' && !q) {
+    html += `<div class="pick-sec">Quick Create</div>
+      <button class="pick-item" data-pick="new-group"><span class="t-ico">+</span><span class="p-info"><span class="p-name">Empty Group Slice</span><span class="p-tip">Create a new group and add tools into it</span></span></button>
+      <button class="pick-item" data-pick="new-curve"><span class="t-ico">${curveSvg(bez(0.33, 0, 0.67, 1))}</span><span class="p-info"><span class="p-name">New Custom Ease Curve…</span><span class="p-tip">Draw your own cubic-Bezier curve</span></span></button>`;
+  } else if (pickMode === 'tool' && (pickTab === 'all' || pickTab === 'eases') && match('New custom ease curve', 'bezier')) {
+    html += `<button class="pick-item" data-pick="new-curve"><span class="t-ico">${curveSvg(bez(0.33, 0, 0.67, 1))}</span><span class="p-info"><span class="p-name">New Custom Ease Curve…</span><span class="p-tip">Open curve editor</span></span></button>`;
+  }
+
+  if (pickMode !== 'kease-folder' && (pickTab === 'all' || pickTab === 'tools')) {
+    const ids = Object.keys(catalog).filter(id => !id.startsWith('curve:')).sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
+      .filter(id => match(nameOf(id), tipOf(id) + ' ' + id));
+    if (ids.length) {
+      html += `<div class="pick-sec">Tools (${ids.length})</div>` + ids.map(id =>
+        `<button class="pick-item" data-pick="${esc(id)}"><span class="t-ico">${iconOf(id)}</span><span class="p-info"><span class="p-name">${esc(nameOf(id))}</span><span class="p-tip">${esc(tipOf(id) || id)}</span></span></button>`
+      ).join('');
     }
-  });
-  svg.innerHTML = h;
+  }
+
+  if (pickMode !== 'kease-folder' && (pickTab === 'all' || pickTab === 'eases')) {
+    const ids = Object.keys(catalog).filter(id => id.startsWith('curve:')).filter(id => match(nameOf(id), id));
+    if (ids.length) {
+      html += `<div class="pick-sec">Built-in Eases (${ids.length})</div>` + ids.map(id =>
+        `<button class="pick-item" data-pick="${esc(id)}"><span class="t-ico">${iconOf(id)}</span><span class="p-info"><span class="p-name">${esc(nameOf(id))}</span><span class="p-tip">Ease the selected keys</span></span></button>`
+      ).join('');
+    }
+  }
+
+  if (keaseFolders.length && (pickTab === 'all' || pickTab === 'kease')) {
+    if (pickMode === 'slice' || pickMode === 'kease-folder') {
+      const flds = keaseFolders.filter(f => match(f.folder, 'kease folder'));
+      if (flds.length) {
+        html += `<div class="pick-sec">Kease Folders (adds whole folder as one slice)</div>` + flds.map((f, idx) =>
+          `<button class="pick-item" data-pick="kfolder:${idx}"><span class="t-ico">⊞</span><span class="p-info"><span class="p-name">${esc(f.folder)}</span><span class="p-tip">${f.presets.length} Kease presets</span></span></button>`
+        ).join('');
+      }
+    }
+    if (pickMode !== 'kease-folder') {
+      for (const f of keaseFolders) {
+        const ps = f.presets.filter(p => match(p, f.folder));
+        if (!ps.length) continue;
+        html += `<div class="pick-sec">Kease · ${esc(f.folder)}</div>` + ps.map(p => {
+          const id = `kease:${f.folder}/${p}`;
+          return `<button class="pick-item" data-pick="${esc(id)}"><span class="t-ico">${iconOf(id)}</span><span class="p-info"><span class="p-name">${esc(p)}</span><span class="p-tip">Kease preset</span></span></button>`;
+        }).join('');
+      }
+    }
+  }
+
+  $('pickList').innerHTML = html || '<div class="empty-box">No matching tools or presets.</div>';
 }
 
-// ---------- editing ----------
-function target(el) {
-  const gEl = el.closest('.group'), tEl = el.closest('.tool');
+$('pickSearch').addEventListener('input', renderPickList);
+$('pickTabs').addEventListener('click', e => {
+  const b = e.target.closest('button[data-tab]');
+  if (!b) return;
+  pickTab = b.dataset.tab;
+  $('pickTabs').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  renderPickList();
+});
+$('pickerClose').addEventListener('click', () => $('pickerDlg').close());
+$('pickList').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-pick]');
+  if (!btn) return;
+  const val = btn.dataset.pick;
+  $('pickerDlg').close();
+  const gs = layout[cur];
+
+  if (val === 'new-group') {
+    gs.push({ label: 'New group', on: true, tools: [], open: true });
+    selSlice = gs.length - 1; selTool = -1;
+    changed();
+    setTimeout(() => { const n = $('inspName'); if (n) { n.focus(); n.select(); } }, 20);
+    return;
+  }
+  if (val.startsWith('kfolder:')) {
+    const f = keaseFolders[+val.slice(8)];
+    if (!f) return;
+    gs.push({ label: f.folder, on: true, open: true, tools: f.presets.map(p => ({ id: `kease:${f.folder}/${p}`, label: '', on: true })) });
+    selSlice = gs.length - 1; selTool = -1;
+    changed();
+    return;
+  }
+  if (val === 'new-curve') {
+    const nt = { id: 'curve:0.33,0,0.67,1', label: '', on: true };
+    if (pickMode === 'slice') {
+      gs.push({ label: '', on: true, open: true, tools: [nt] });
+      selSlice = gs.length - 1; selTool = 0;
+    } else {
+      gs[pickTargetGi].tools.push(nt);
+      selTool = gs[pickTargetGi].tools.length - 1;
+    }
+    changed();
+    editCurve(nt);
+    return;
+  }
+  // Regular tool / ease / single Kease preset
+  if (pickMode === 'slice') {
+    const isEase = CURVE.test(val) || val.startsWith('kease:');
+    gs.push({ label: isEase ? '' : nameOf(val), on: true, open: true, tools: [{ id: val, label: '', on: true }] });
+    selSlice = gs.length - 1; selTool = 0;
+  } else {
+    gs[pickTargetGi].tools.push({ id: val, label: '', on: true });
+    selTool = gs[pickTargetGi].tools.length - 1;
+  }
+  changed();
+});
+
+// ---------- Wheel SVG Interactions (click slice, click outer petal, click +) ----------
+$('wheelSvg').addEventListener('click', e => {
+  if (e.target.closest('#wheelAddBtn')) { openPicker('slice', selSlice); return; }
+  const petal = e.target.closest('.w-petal, .w-tile');
+  if (petal) {
+    selTool = +petal.dataset.ti;
+    renderWheel();
+    renderInspector();
+    const row = document.querySelector(`#inspTools .tool-row[data-ti="${selTool}"]`);
+    if (row) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    return;
+  }
+  const sl = e.target.closest('.w-slice');
+  if (sl) {
+    selSlice = +sl.dataset.gi;
+    selTool = -1;
+    renderWheel();
+    renderInspector();
+  }
+});
+$('hiddenStrip').addEventListener('click', e => {
+  const chip = e.target.closest('.hidden-chip');
+  if (!chip) return;
+  selSlice = +chip.dataset.gi;
+  selTool = -1;
+  renderWheel();
+  renderInspector();
+});
+
+// ---------- Inspector Events ----------
+let inspDrag = -1;
+$('inspector').addEventListener('click', e => {
+  const gs = layout[cur], g = gs[selSlice];
+  if (e.target.id === 'emptyAdd') return openPicker('slice', 0);
+  if (!g) return;
+  if (e.target.id === 'moveCCW') {
+    const to = (selSlice - 1 + gs.length) % gs.length;
+    const [x] = gs.splice(selSlice, 1); gs.splice(to, 0, x);
+    selSlice = to; changed(); return;
+  }
+  if (e.target.id === 'moveCW') {
+    const to = (selSlice + 1) % gs.length;
+    const [x] = gs.splice(selSlice, 1); gs.splice(to, 0, x);
+    selSlice = to; changed(); return;
+  }
+  if (e.target.id === 'delSlice') {
+    if (!confirm(`Delete slice "${sliceTitle(g)}" and its ${g.tools.length} tool(s)?`)) return;
+    gs.splice(selSlice, 1);
+    selSlice = Math.min(selSlice, Math.max(0, gs.length - 1));
+    selTool = -1; changed(); return;
+  }
+  if (e.target.id === 'inspAddTool') return openPicker('tool', selSlice);
+  if (e.target.id === 'inspAddCurve') {
+    const nt = { id: 'curve:0.33,0,0.67,1', label: '', on: true };
+    g.tools.push(nt); selTool = g.tools.length - 1;
+    changed(); editCurve(nt); return;
+  }
+  const row = e.target.closest('.tool-row');
+  if (!row) return;
+  const ti = +row.dataset.ti, act = e.target.dataset.act;
+  if (act === 'tdel') { g.tools.splice(ti, 1); if (selTool === ti) selTool = -1; changed(); return; }
+  if (act === 'tcurve') { editCurve(g.tools[ti]); return; }
+  if (!e.target.closest('input, button, label')) {
+    selTool = ti;
+    renderWheel();
+    renderInspector();
+  }
+});
+$('inspector').addEventListener('change', e => {
+  const g = layout[cur][selSlice];
+  if (!g) return;
+  if (e.target.id === 'inspName') { g.label = clean(e.target.value); changed(); return; }
+  if (e.target.id === 'inspOn') { g.on = e.target.checked; changed(); return; }
+  const row = e.target.closest('.tool-row');
+  if (!row) return;
+  const t = g.tools[+row.dataset.ti], act = e.target.dataset.act;
+  if (act === 'ton') { t.on = e.target.checked; changed(); }
+  else if (act === 'tlabel') { t.label = clean(e.target.value); changed(); }
+});
+$('inspector').addEventListener('dragstart', e => {
+  const row = e.target.closest('.tool-row');
+  if (!row || e.target.tagName === 'INPUT') { e.preventDefault(); return; }
+  inspDrag = +row.dataset.ti;
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', '');
+});
+$('inspector').addEventListener('dragover', e => {
+  const row = e.target.closest('.tool-row');
+  if (inspDrag < 0 || !row) return;
+  e.preventDefault();
+  $('inspector').querySelectorAll('.drop-before,.drop-after').forEach(x => x.classList.remove('drop-before', 'drop-after'));
+  const r = row.getBoundingClientRect();
+  row.classList.add(e.clientY > r.top + r.height / 2 ? 'drop-after' : 'drop-before');
+});
+$('inspector').addEventListener('drop', e => {
+  const row = e.target.closest('.tool-row');
+  $('inspector').querySelectorAll('.drop-before,.drop-after').forEach(x => x.classList.remove('drop-before', 'drop-after'));
+  if (inspDrag < 0 || !row) return;
+  e.preventDefault();
+  const r = row.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+  let to = +row.dataset.ti + (after ? 1 : 0);
+  const list = layout[cur][selSlice].tools;
+  const [x] = list.splice(inspDrag, 1);
+  if (to > inspDrag) to--;
+  list.splice(to, 0, x);
+  selTool = to; inspDrag = -1;
+  changed();
+});
+$('inspector').addEventListener('dragend', () => {
+  inspDrag = -1;
+  $('inspector').querySelectorAll('.drop-before,.drop-after').forEach(x => x.classList.remove('drop-before', 'drop-after'));
+});
+
+// ---------- List View Events (all groups + cross-group drag) ----------
+function listTarget(el) {
+  const gEl = el.closest('.group'), tEl = el.closest('.tool-row');
   const g = gEl ? layout[cur][+gEl.dataset.g] : null;
   return { gEl, tEl, g, gi: gEl ? +gEl.dataset.g : -1, ti: tEl ? +tEl.dataset.t : -1, t: tEl && g ? g.tools[+tEl.dataset.t] : null };
 }
-
-$('groups').addEventListener('click', e => {
-  const act = e.target.dataset.act, { g, gi, t, ti } = target(e.target);
-  if (act === 'gopen') { g.open = !g.open; render(); }
-  else if (act === 'gdel' && confirm(`Delete the group "${g.label || 'untitled'}" and its ${g.tools.length} tool(s)?`)) { layout[cur].splice(gi, 1); changed(); }
-  else if (act === 'tdel') { g.tools.splice(ti, 1); changed(); }
-  else if (act === 'tcurve') editCurve(t);
-});
-$('groups').addEventListener('change', e => {
-  const act = e.target.dataset.act, { g, t } = target(e.target);
-  if (act === 'gon') g.on = e.target.checked;
-  else if (act === 'ton') t.on = e.target.checked;
-  else if (act === 'glabel') g.label = clean(e.target.value);
-  else if (act === 'tlabel') t.label = clean(e.target.value);
-  else if (act === 'tadd') {
-    const id = e.target.value;
-    if (!id) return;
-    if (id === 'new-curve') { const nt = { id: 'curve:0.33,0,0.67,1', label: '', on: true }; g.tools.push(nt); changed(); editCurve(nt); return; }
-    g.tools.push({ id, label: '', on: true });
-  } else return;
-  changed();
-});
-$('groups').addEventListener('mouseover', e => { const { gi } = target(e.target); preview(gi); });
-$('groups').addEventListener('mouseleave', () => preview());
-
-// Reorder: drag a group among groups, a tool within or between groups; or Alt+Up/Down on a focused row.
-let drag = null;
+let drag = null, shown = null;
 function move(list, from, to, dest = list) {
   const [x] = list.splice(from, 1);
   if (dest === list && to > from) to--;
   dest.splice(to, 0, x);
 }
+$('listAddSlice').addEventListener('click', () => openPicker('slice', selSlice));
+$('listAddKease').addEventListener('click', () => openPicker('kease-folder', selSlice));
+$('groups').addEventListener('click', e => {
+  const act = e.target.dataset.act, { g, gi, t, ti } = listTarget(e.target);
+  if (gi >= 0) selSlice = gi;
+  if (act === 'gopen') { g.open = !g.open; renderList(); }
+  else if (act === 'gdel' && confirm(`Delete "${sliceTitle(g)}" and its ${g.tools.length} tool(s)?`)) { layout[cur].splice(gi, 1); changed(); }
+  else if (act === 'tdel') { g.tools.splice(ti, 1); changed(); }
+  else if (act === 'tcurve') editCurve(t);
+  else if (act === 'gaddtool') openPicker('tool', gi);
+});
+$('groups').addEventListener('change', e => {
+  const act = e.target.dataset.act, { g, t } = listTarget(e.target);
+  if (act === 'gon') g.on = e.target.checked;
+  else if (act === 'ton') t.on = e.target.checked;
+  else if (act === 'glabel') g.label = clean(e.target.value);
+  else if (act === 'tlabel') t.label = clean(e.target.value);
+  else return;
+  changed();
+});
 $('groups').addEventListener('dragstart', e => {
-  const { tEl, gi, ti } = target(e.target);
+  const { tEl, gi, ti } = listTarget(e.target);
   if (e.target.tagName === 'INPUT') { e.preventDefault(); return; }
   drag = tEl ? { type: 'tool', gi, ti } : { type: 'group', gi };
   e.dataTransfer.effectAllowed = 'move';
@@ -361,7 +1885,7 @@ $('groups').addEventListener('dragstart', e => {
   e.stopPropagation();
 });
 function dropSpot(e) {
-  const { gEl, tEl, gi, ti, g } = target(e.target);
+  const { gEl, tEl, gi, ti, g } = listTarget(e.target);
   if (!drag || !gEl) return null;
   if (drag.type === 'group') {
     const r = gEl.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
@@ -373,7 +1897,6 @@ function dropSpot(e) {
   }
   return { el: gEl, cls: 'drop-into', gi, at: g.tools.length };
 }
-let shown = null;
 function mark(s) {
   if (shown) shown.el.classList.remove(shown.cls);
   shown = s;
@@ -383,87 +1906,114 @@ $('groups').addEventListener('dragover', e => { const s = dropSpot(e); if (s) { 
 $('groups').addEventListener('dragleave', e => { if (!$('groups').contains(e.relatedTarget)) mark(null); });
 $('groups').addEventListener('drop', e => {
   e.preventDefault();
-  const s = dropSpot(e);
-  mark(null);
+  const s = dropSpot(e); mark(null);
   if (!s) return;
   const gs = layout[cur];
   if (drag.type === 'group') move(gs, drag.gi, s.at);
-  else {
-    gs[s.gi].open = true;
-    move(gs[drag.gi].tools, drag.ti, s.at, gs[s.gi].tools);
-  }
-  drag = null;
-  changed();
+  else { gs[s.gi].open = true; move(gs[drag.gi].tools, drag.ti, s.at, gs[s.gi].tools); }
+  drag = null; changed();
 });
 $('groups').addEventListener('dragend', () => { drag = null; mark(null); });
-$('groups').addEventListener('keydown', e => {
-  if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || !e.target.matches('.tool, .ghead')) return;
-  e.preventDefault();
-  const { tEl, g, gi, ti } = target(e.target), d = e.key === 'ArrowUp' ? -1 : 1;
-  const list = tEl ? g.tools : layout[cur], i = tEl ? ti : gi;
-  if (i + d < 0 || i + d >= list.length) return;
-  [list[i], list[i + d]] = [list[i + d], list[i]];
-  changed();
-  const sel = tEl ? `.group[data-g="${gi}"] .tool[data-t="${i + d}"]` : `.group[data-g="${i + d}"] .ghead`;
-  document.querySelector(sel).focus();
+
+// ---------- Top bar, view switcher & Prefs events ----------
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => {
+  curView = b.dataset.view;
+  document.querySelectorAll('.seg button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'view-' + curView));
+  if (curView === 'list') renderList();
+  else if (curView === 'wheel') { renderWheel(); renderInspector(); }
+}));
+$('wheel').addEventListener('change', e => { cur = e.target.value; selSlice = 0; selTool = -1; render(); });
+$('save').addEventListener('click', save);
+$('revert').addEventListener('click', () => { if (!dirty || confirm('Drop unsaved changes?')) load(); });
+$('reset').addEventListener('click', () => {
+  if (!confirm('Reset this wheel back to the built-in default? (Click Save to keep it.)')) return;
+  layout[cur] = JSON.parse(JSON.stringify(defaults[cur] || []));
+  selSlice = 0; selTool = -1; changed();
 });
 
-$('wheel').addEventListener('change', e => { cur = e.target.value; render(); });
-$('save').addEventListener('click', save);
-$('revert').addEventListener('click', () => { if (!dirty || confirm('Drop your unsaved changes?')) load(); });
-$('reset').addEventListener('click', () => {
-  if (!confirm('Put this wheel back to the built-in one? (Save to keep it.)')) return;
-  layout[cur] = JSON.parse(JSON.stringify(defaults[cur] || []));
-  changed();
+document.querySelectorAll('.mod-chip').forEach(b => b.addEventListener('click', () => b.classList.toggle('on')));
+$('prefAnimSpeed').addEventListener('input', e => {
+  const v = +e.target.value;
+  $('prefAnimSpeedVal').textContent = v <= 0.05 ? 'Off' : v.toFixed(1) + '×';
 });
-$('addGroup').addEventListener('click', () => {
-  layout[cur].push({ label: 'New group', on: true, tools: [], open: true });
-  changed();
-  const last = document.querySelector('.group:last-child input[type=text]');
-  last.focus(); last.select();
-});
-$('addKease').addEventListener('change', e => {
-  const f = keaseFolders[+e.target.value];
-  e.target.value = '';
-  if (!f) return;
-  layout[cur].push({ label: f.folder, on: true, open: true, tools: f.presets.map(p => ({ id: `kease:${f.folder}/${p}`, label: '', on: true })) });
-  changed();
-});
+$('prefAnimBounce').addEventListener('input', e => { $('prefAnimBounceVal').textContent = (+e.target.value).toFixed(2); });
+$('prefScale').addEventListener('input', e => { $('prefScaleVal').textContent = (+e.target.value).toFixed(2) + '×'; });
+$('prefHold').addEventListener('input', e => { $('prefHoldVal').textContent = e.target.value + ' ms'; });
+$('prefAutoAccent').addEventListener('change', e => { $('prefAccent').disabled = e.target.checked; });
+$('prefSave').addEventListener('click', saveIni);
 window.addEventListener('beforeunload', e => { if (dirty) e.returnValue = 'unsaved'; });
 
-// ---------- curve editor: drag the two handles (time across, value up; values may over/undershoot) ----------
+// ---------- Matching Glass Curve Editor ----------
 const CE = { tool: null, p: [0.33, 0, 0.67, 1], drag: -1, t0: 0 };
-const CE_PRESETS = { Linear: [0.333, 0.333, 0.667, 0.667], 'Easy ease': [0.333, 0, 0.667, 1], 'In med': [0.333, 0.333, 0.35, 1],
-  'Out med': [0.65, 0, 0.667, 0.667], 'S hard': [0.9, 0, 0.1, 1], Overshoot: [0.3, 0, 0.2, 1.4], Anticipate: [0.6, -0.4, 0.7, 1] };
+const CE_PRESETS = {
+  Linear: [0.333, 0.333, 0.667, 0.667], 'Easy ease': [0.333, 0, 0.667, 1], 'In med': [0.333, 0.333, 0.35, 1],
+  'Out med': [0.65, 0, 0.667, 0.667], 'S hard': [0.9, 0, 0.1, 1], Overshoot: [0.3, 0, 0.2, 1.4], Anticipate: [0.6, -0.4, 0.7, 1]
+};
 const ceCanvas = $('ce'), cx = ceCanvas.getContext('2d');
-const PAD = 70, SIZE = 540 - 2 * PAD, LO = -0.5, HI = 1.5;  // plot y covers -0.5..1.5 so handles can go past the ends
+const PAD = 70, SIZE = 540 - 2 * PAD, LO = -0.5, HI = 1.5;
 const toX = t => PAD + t * SIZE;
 const plotY = v => 540 - PAD - (v - LO) / (HI - LO) * SIZE;
-function ceDraw(now) {
-  const [x1, y1, x2, y2] = CE.p, c = cx;
-  c.clearRect(0, 0, 540, 540);
-  c.strokeStyle = '#3a3a3e'; c.lineWidth = 2;
-  c.strokeRect(toX(0), plotY(1), SIZE, plotY(0) - plotY(1));
-  c.setLineDash([6, 6]); c.beginPath(); c.moveTo(toX(0), plotY(0)); c.lineTo(toX(1), plotY(1)); c.stroke(); c.setLineDash([]);
-  c.strokeStyle = '#ff00f0'; c.lineWidth = 3;
-  c.beginPath(); c.moveTo(toX(0), plotY(0)); c.lineTo(toX(x1), plotY(y1)); c.moveTo(toX(1), plotY(1)); c.lineTo(toX(x2), plotY(y2)); c.stroke();
-  c.strokeStyle = '#fff'; c.lineWidth = 5;
-  c.beginPath(); c.moveTo(toX(0), plotY(0)); c.bezierCurveTo(toX(x1), plotY(y1), toX(x2), plotY(y2), toX(1), plotY(1)); c.stroke();
-  c.fillStyle = '#ff00f0';
-  for (const [x, y] of [[x1, y1], [x2, y2]]) { c.beginPath(); c.arc(toX(x), plotY(y), 14, 0, 7); c.fill(); }
-  // A dot running the ease along a bar under the graph, looping.
-  const u = ((now - CE.t0) % 1400) / 1100, s = Math.min(1, u);
-  const yv = bezAt(s, x1, y1, x2, y2);
-  c.fillStyle = '#3a3a3e'; c.fillRect(toX(0), 515, SIZE, 4);
-  c.fillStyle = '#fff'; c.beginPath(); c.arc(toX(Math.max(-0.1, Math.min(1.1, yv))), 517, 10, 0, 7); c.fill();
-  if ($('curveDlg').open) requestAnimationFrame(ceDraw);
-}
-function bezAt(x, x1, y1, x2, y2) {  // y at time x (solve the bezier's x(s) = x by bisection)
+
+function bezAt(x, x1, y1, x2, y2) {
   let lo = 0, hi = 1, s = x;
   const B = (s, a, b) => 3 * (1 - s) * (1 - s) * s * a + 3 * (1 - s) * s * s * b + s * s * s;
   for (let i = 0; i < 30; i++) { s = (lo + hi) / 2; if (B(s, x1, x2) < x) lo = s; else hi = s; }
   return B(s, y1, y2);
 }
+
+function ceDraw(now) {
+  const [x1, y1, x2, y2] = CE.p, c = cx;
+  const bright = getComputedStyle(document.documentElement).getPropertyValue('--accent-bright').trim() || '#ff5cf6';
+  const [ar, ag, ab] = hexToRgb(accentHex);
+  c.clearRect(0, 0, 540, 540);
+  // Subtle grid matching hub ease graph
+  c.strokeStyle = 'rgba(255,255,255,0.14)'; c.lineWidth = 2;
+  c.strokeRect(toX(0), plotY(1), SIZE, plotY(0) - plotY(1));
+  c.strokeStyle = 'rgba(255,255,255,0.06)';
+  c.beginPath();
+  c.moveTo(toX(0.5), plotY(0)); c.lineTo(toX(0.5), plotY(1));
+  c.moveTo(toX(0), plotY(0.5)); c.lineTo(toX(1), plotY(0.5));
+  c.stroke();
+  // Translucent accent area fill under the Bezier curve
+  c.fillStyle = `rgba(${ar},${ag},${ab},0.16)`;
+  c.beginPath();
+  c.moveTo(toX(0), plotY(0));
+  c.bezierCurveTo(toX(x1), plotY(y1), toX(x2), plotY(y2), toX(1), plotY(1));
+  c.lineTo(toX(1), plotY(0));
+  c.closePath();
+  c.fill();
+  // Handles
+  c.strokeStyle = bright; c.lineWidth = 3;
+  c.beginPath();
+  c.moveTo(toX(0), plotY(0)); c.lineTo(toX(x1), plotY(y1));
+  c.moveTo(toX(1), plotY(1)); c.lineTo(toX(x2), plotY(y2));
+  c.stroke();
+  // Curve
+  c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = 'round';
+  c.beginPath();
+  c.moveTo(toX(0), plotY(0));
+  c.bezierCurveTo(toX(x1), plotY(y1), toX(x2), plotY(y2), toX(1), plotY(1));
+  c.stroke();
+  // Handle knobs
+  c.fillStyle = bright;
+  for (const [hx, hy] of [[x1, y1], [x2, y2]]) { c.beginPath(); c.arc(toX(hx), plotY(hy), 13, 0, 7); c.fill(); }
+  // Live looping playhead dot + filled progress track
+  const u = ((now - CE.t0) % 1400) / 1000, s = Math.min(1, u);
+  const yv = bezAt(s, x1, y1, x2, y2);
+  const dotX = toX(s), dotY = plotY(yv);
+  c.fillStyle = `rgba(${ar},${ag},${ab},0.32)`; c.beginPath(); c.arc(dotX, dotY, 16, 0, 7); c.fill();
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(dotX, dotY, 8, 0, 7); c.fill();
+
+  const px = toX(Math.max(-0.1, Math.min(1.1, yv)));
+  c.strokeStyle = 'rgba(255,255,255,0.16)'; c.lineWidth = 6;
+  c.beginPath(); c.moveTo(toX(0), 506); c.lineTo(toX(1), 506); c.stroke();
+  c.strokeStyle = bright;
+  c.beginPath(); c.moveTo(toX(0), 506); c.lineTo(Math.max(toX(0), Math.min(toX(1), px)), 506); c.stroke();
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(px, 506, 9, 0, 7); c.fill();
+  if ($('curveDlg').open) requestAnimationFrame(ceDraw);
+}
+
 function ceSync() { ['x1', 'y1', 'x2', 'y2'].forEach((k, i) => { $(k).value = +CE.p[i].toFixed(3); }); }
 function cePoint(e) {
   const r = ceCanvas.getBoundingClientRect(), k = 540 / r.width;
@@ -499,17 +2049,23 @@ function editCurve(t) {
   requestAnimationFrame(ceDraw);
 }
 $('ceCancel').addEventListener('click', () => $('curveDlg').close());
+$('ceClose').addEventListener('click', () => $('curveDlg').close());
 $('ceOk').addEventListener('click', () => {
   CE.tool.id = 'curve:' + CE.p.map(v => +v.toFixed(3)).join(',');
   $('curveDlg').close();
   changed();
 });
 
-// ---------- start: the plugin folder is <AE>\Support Files\Plug-ins\Wursi ----------
-window.__adobe_cep__.evalScript('Folder.appPackage.fsName', r => {
-  dir = path.join(r, 'Plug-ins', 'Wursi');
+// ---------- startup ----------
+if (window.__adobe_cep__) {
+  window.__adobe_cep__.evalScript('Folder.appPackage.fsName', r => {
+    dir = path.join(r, 'Plug-ins', 'Wursi');
+    load();
+  });
+} else if (hasNode) {
+  dir = path.resolve(__dirname, '..');
   load();
-});
+}
 </script>
 </body>
 </html>

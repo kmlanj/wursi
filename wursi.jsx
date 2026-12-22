@@ -12,7 +12,7 @@ $.global.Wursi = (function () {
     group: "Group Layers", fold: "Fold Group", ungroup: "Ungroup", select: "Select Group",
     adj1: "1-Frame Adjustment", stackv: "Stack Vertical", stackh: "Stack Horizontal",
     isoadj: "Isolated Adjustment", organize: "Organize Project",
-    linear: "Linear Keys", hold: "Hold Keys", copyease: "Copy Ease", pasteease: "Paste Ease",
+    linear: "Linear Keys", hold: "Hold Keys", copyease: "Copy Ease", pasteease: "Paste Ease", settings: "Settings",
     minvert: "Invert Mask", mdelete: "Delete Mask", mtoshape: "Mask to Shape",
     fxtoggle: "Effect On/Off", fxdup: "Duplicate Effect", fxdel: "Delete Effect", fxup: "Effect Up", fxdown: "Effect Down",
     splitlines: "Split Lines", typewriter: "Typewriter", fadein: "Fade In Text", toshapes: "Text to Shapes",
@@ -927,42 +927,137 @@ $.global.Wursi = (function () {
 
   function interp(c, type) { eachKey(c, function (p, k) { p.setInterpolationTypeAtKey(k, type, type); }); }
 
-  function pairs(e) {
-    var out = [];
-    for (var i = 0; i < e.length; i++) out.push([e[i].speed, e[i].influence]);
+  // Segment value delta per ease dimension: for spatial properties (1 temporal ease dim), sample the actual
+  // motion-path arc length so curved Position paths normalize accurately just like AE's Speed Graph.
+  function segChange(p, a) {
+    var t0 = p.keyTime(a), t1 = p.keyTime(a + 1), v0 = p.keyValue(a), v1 = p.keyValue(a + 1);
+    var numeric = typeof v0 === "number" || (v0 instanceof Array && typeof v0[0] === "number");
+    var dims = p.keyInTemporalEase(a).length, change = [], i;
+    if (p.isSpatial && numeric) {
+      var steps = 16, dist = 0, prev = v0;
+      for (var s = 1; s <= steps; s++) {
+        var cur = s === steps ? v1 : p.valueAtTime(t0 + (t1 - t0) * (s / steps), false), d2 = 0;
+        for (i = 0; i < prev.length; i++) d2 += (cur[i] - prev[i]) * (cur[i] - prev[i]);
+        dist += Math.sqrt(d2);
+        prev = cur;
+      }
+      change.push(dist);
+    } else for (i = 0; i < dims; i++) change.push(!numeric ? 0 : typeof v0 === "number" ? v1 - v0 : v1[i] - v0[i]);
+    return { dt: t1 - t0, change: change, dims: dims };
+  }
+
+  // Normalize one side's KeyframeEase array by the segment's average velocity (change[d] / dt) so the curve
+  // shape reproduces faithfully across different durations, value deltas, directions, and property types.
+  function normSide(eases, info) {
+    var ratios = [], infs = [], scalarSum = 0, scalarN = 0, i;
+    for (i = 0; i < eases.length; i++) {
+      var avg = info && info.dt > 1e-6 ? info.change[Math.min(i, info.change.length - 1)] / info.dt : 0;
+      var r = Math.abs(avg) > 1e-6 ? eases[i].speed / avg : 0;
+      ratios.push(r);
+      infs.push(Math.max(0.1, Math.min(100, eases[i].influence)));
+      if (Math.abs(avg) > 1e-6) { scalarSum += r; scalarN++; }
+    }
+    return { ratios: ratios, infs: infs, scalar: scalarN ? scalarSum / scalarN : 0, inf: infs.length ? infs[0] : 33.33 };
+  }
+
+  function denormSide(side, info) {
+    var out = [], sameDims = side.ratios.length === info.dims, i;
+    for (i = 0; i < info.dims; i++) {
+      var r = sameDims ? side.ratios[i] : side.scalar;
+      var inf = sameDims ? side.infs[i] : side.inf;
+      var avg = info.dt > 1e-6 ? info.change[i] / info.dt : 0;
+      var s = r * avg;
+      if (!isFinite(s)) s = 0;
+      out.push(new KeyframeEase(s, Math.max(0.1, Math.min(100, inf))));
+    }
     return out;
   }
 
-  // Kept for the session in $.global (AE keeps this script's engine alive between wheel actions).
+  // Copy the normalized ease curve(s) across the selected keyframes (like EaseCopy):
+  // - 2+ keys selected: copies every adjacent segment's outgoing + incoming normalized ease and interpolation.
+  // - 1 key selected: copies its normalized incoming (from k-1..k) and outgoing (from k..k+1) ease.
   function copyEase(c) {
     var ps = keyedProps(c, true);
-    if (!ps.length) return notice("select a keyframe to copy its ease");
-    var p = ps[0], k = p.selectedKeys[0];
-    $.global.WURSI_EASE = { match: p.matchName, inE: pairs(p.keyInTemporalEase(k)), outE: pairs(p.keyOutTemporalEase(k)),
-                              inT: p.keyInInterpolationType(k), outT: p.keyOutInterpolationType(k) };
-    notice("copied the ease of " + p.name);
+    if (!ps.length) return notice("select keyframes to copy their ease");
+    var p = ps[0], sel = p.selectedKeys, segs = [], i;
+    if (sel.length >= 2) {
+      for (i = 0; i + 1 < sel.length; i++) {
+        var a = sel[i], b = sel[i + 1];
+        if (b !== a + 1) continue;
+        var info = segChange(p, a);
+        segs.push({
+          outT: p.keyOutInterpolationType(a), inT: p.keyInInterpolationType(b),
+          outS: normSide(p.keyOutTemporalEase(a), info), inS: normSide(p.keyInTemporalEase(b), info),
+          contA: p.keyTemporalContinuous(a), contB: p.keyTemporalContinuous(b)
+        });
+      }
+      if (segs.length) {
+        $.global.WURSI_EASE = { mode: "segs", segs: segs };
+        return notice("copied " + (segs.length === 1 ? "ease curve" : segs.length + " ease curves") + " from " + p.name);
+      }
+    }
+    var k = sel[0];
+    var inInfo = k > 1 ? segChange(p, k - 1) : null, outInfo = k < p.numKeys ? segChange(p, k) : null;
+    $.global.WURSI_EASE = {
+      mode: "single",
+      inT: p.keyInInterpolationType(k), outT: p.keyOutInterpolationType(k),
+      inS: normSide(p.keyInTemporalEase(k), inInfo), outS: normSide(p.keyOutTemporalEase(k), outInfo)
+    };
+    notice("copied keyframe ease from " + p.name);
   }
 
-  // ponytail: speeds only carry over to the same kind of property (they're in its units); elsewhere the influences
-  // paste with speed 0, a plain ease. Convert speed through the key's value change if that matters.
+  // Paste the copied normalized ease curve(s), scaling speeds to each target segment's velocity and preserving
+  // untouched outer handles on the first/last selected keyframes.
   function pasteEase(c) {
     var src = $.global.WURSI_EASE;
     if (!src) return notice("copy an ease first");
-    eachKey(c, function (p, k) {
-      var keep = p.matchName === src.match;
-      function build(template, from) {
-        var out = [];
-        for (var i = 0; i < template.length; i++) {
-          var f = from[Math.min(i, from.length - 1)];
-          out.push(new KeyframeEase(keep ? f[0] : 0, f[1]));
+    var ps = keyedProps(c, true);
+    if (!ps.length) return notice("select keyframes to paste the ease");
+    var BEZ = KeyframeInterpolationType.BEZIER;
+    for (var pi = 0; pi < ps.length; pi++) {
+      var p = ps[pi], sel = p.selectedKeys, j;
+      if (src.mode === "segs" && sel.length >= 2) {
+        var segIdx = 0;
+        for (j = 0; j + 1 < sel.length; j++) {
+          var a = sel[j], b = sel[j + 1];
+          if (b !== a + 1) continue;
+          var seg = src.segs[Math.min(segIdx, src.segs.length - 1)];
+          if (src.segs.length > 1) segIdx++;
+          var info = segChange(p, a);
+          // Key a: preserve existing incoming side, apply copied outgoing side
+          var aInT = p.keyInInterpolationType(a), aInE = p.keyInTemporalEase(a);
+          p.setTemporalAutoBezierAtKey(a, false);
+          p.setTemporalContinuousAtKey(a, false);
+          p.setInterpolationTypeAtKey(a, aInT, seg.outT);
+          if (aInT === BEZ || seg.outT === BEZ)
+            p.setTemporalEaseAtKey(a, aInE, seg.outT === BEZ ? denormSide(seg.outS, info) : p.keyOutTemporalEase(a));
+          // Key b: apply copied incoming side, preserve existing outgoing side
+          var bOutT = p.keyOutInterpolationType(b), bOutE = p.keyOutTemporalEase(b);
+          p.setTemporalAutoBezierAtKey(b, false);
+          p.setTemporalContinuousAtKey(b, false);
+          p.setInterpolationTypeAtKey(b, seg.inT, bOutT);
+          if (seg.inT === BEZ || bOutT === BEZ)
+            p.setTemporalEaseAtKey(b, seg.inT === BEZ ? denormSide(seg.inS, info) : p.keyInTemporalEase(b), bOutE);
         }
-        return out;
+      } else {
+        // Single-key target (or single-key copy): apply normalized in/out sides to each selected key
+        var inS = src.mode === "segs" ? src.segs[0].inS : src.inS;
+        var outS = src.mode === "segs" ? src.segs[0].outS : src.outS;
+        var inT = src.mode === "segs" ? src.segs[0].inT : src.inT;
+        var outT = src.mode === "segs" ? src.segs[0].outT : src.outT;
+        for (j = 0; j < sel.length; j++) {
+          var k = sel[j];
+          p.setTemporalAutoBezierAtKey(k, false);
+          p.setTemporalContinuousAtKey(k, false);
+          p.setInterpolationTypeAtKey(k, inT, outT);
+          if (inT === BEZ || outT === BEZ) {
+            var inE = (inT === BEZ && k > 1) ? denormSide(inS, segChange(p, k - 1)) : p.keyInTemporalEase(k);
+            var outE = (outT === BEZ && k < p.numKeys) ? denormSide(outS, segChange(p, k)) : p.keyOutTemporalEase(k);
+            p.setTemporalEaseAtKey(k, inE, outE);
+          }
+        }
       }
-      p.setInterpolationTypeAtKey(k, src.inT, src.outT);
-      if (src.inT === KeyframeInterpolationType.BEZIER || src.outT === KeyframeInterpolationType.BEZIER) {
-        p.setTemporalEaseAtKey(k, build(p.keyInTemporalEase(k), src.inE), build(p.keyOutTemporalEase(k), src.outE));
-      }
-    });
+    }
   }
 
   function loop(c, type) {
@@ -1258,6 +1353,12 @@ $.global.Wursi = (function () {
 
   // `arg` lets tests pass the value a tool would otherwise ask for (gap, frames).
   function run(id, arg) {
+    if (id === "settings") {
+      var cmd = app.findMenuCommandId("Wursi");
+      if (cmd) app.executeCommand(cmd);
+      else notice("open Window > Extensions > Wursi");
+      return;
+    }
     var fn = action(id), c = activeComp();
     var name = LABELS[id] || (id.indexOf("kease:") === 0 ? "Kease " + id.substr(id.lastIndexOf("/") + 1) : id.indexOf("curve:") === 0 ? "Ease" : null);
     if (!fn) return notice("unknown action " + id);
