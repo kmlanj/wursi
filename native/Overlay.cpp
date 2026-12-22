@@ -46,9 +46,9 @@ const float FLICK_SPEED = 1.0f, FLICK_DWELL = 70;
 
 const UINT32 C_HUB = 0x0A0A0E, C_TEXT = 0xEFEFF5, C_MUTED = 0xAAAAB8;
 UINT32 C_SLICE_TOP = 0x16161C, C_SLICE_BOT = 0x0C0C10, C_SUB_TOP = 0x191920, C_SUB_BOT = 0x0E0E13;
-// Accent (default: the logo's magenta) and its glass shades; SetAccent() derives them from the hub picture.
-UINT32 C_ACTIVE = 0xFF00F0, C_ACTIVE_BRIGHT = 0xFF54F6, C_ACTIVE_TOP = 0x9F119B, C_ACTIVE_BOT = 0x5E115F;
-UINT32 C_HUBRING = 0xFF5CF6, C_PANEL = 0x0E0E13, C_PANELLINE = 0x992694, C_DARK = 0x0A0A0A;
+// Accent (default: Adobe Spectrum Dark UI blue #2680EB) and its glass shades; SetAccent() derives them from the hub picture.
+UINT32 C_ACTIVE = 0x2680EB, C_ACTIVE_BRIGHT = 0x67A6F1, C_ACTIVE_TOP = 0x20579B, C_ACTIVE_BOT = 0x163965;
+UINT32 C_HUBRING = 0x72ACF2, C_PANEL = 0x0E0E13, C_PANELLINE = 0x184F92, C_DARK = 0x0A0A0A;
 bool DARK_ON_ACTIVE = true;
 const float LOGO_BOX = 108;  // logical px the hub logo fits into (inside the hub ring)
 
@@ -463,7 +463,7 @@ UINT32 AccentOf(IWICBitmap* bmp) {
   bmp->GetSize(&w, &h);
   std::vector<BYTE> px((size_t)w * h * 4);
   WICRect all{0, 0, (INT)w, (INT)h};
-  if (FAILED(bmp->CopyPixels(&all, w * 4, (UINT)px.size(), px.data()))) return 0xFF00F0;
+  if (FAILED(bmp->CopyPixels(&all, w * 4, (UINT)px.size(), px.data()))) return 0x2680EB;
   float wt[36] = {}, rs[36] = {}, gs[36] = {}, bs[36] = {};
   float r0 = std::min(w, h) / 2.f;
   for (UINT y = 0; y < h; y += 2) {
@@ -558,7 +558,7 @@ void LoadPicture() {
   if (S.frames.empty())
     if (ComPtr<ID2D1Bitmap> b = ToD2D(S.rt.Get(), pic.Get())) S.frames.push_back(b), S.delays.push_back(0);
   if (accent.size() == 7 && accent[0] == L'#') SetAccent(wcstoul(accent.c_str() + 1, nullptr, 16));
-  else SetAccent(pic ? AccentOf(pic.Get()) : 0xFF00F0);
+  else SetAccent(pic ? AccentOf(pic.Get()) : 0x2680EB);
 }
 
 FILETIME FileMtime(const std::wstring& path) {
@@ -1811,7 +1811,12 @@ int main(int argc, char** argv) {
   overlay::SetContext(ctx, names[ctx % CTX_COUNT], details[ctx % CTX_COUNT]);
   PullContext();
   SetWheel(S.ctx.ctx);
-  Hover((float)atof(argv[2]), (float)atof(argv[3]));
+  int pre = (int)env("WURSI_SLICE", -1);
+  if (pre >= 0 && pre < S.wheel->count) {
+    D2D1_POINT_2F p = Polar(R_CONTENT, SliceAngle(pre));
+    Hover(p.x, p.y, true);
+  }
+  Hover((float)atof(argv[2]), (float)atof(argv[3]), true);
   double t = env("WURSI_T", 10000);
   S.openAt = S.subAt = Now() - t;
   for (int i = 0; i < S.wheel->count; i++) S.level[i] = i == S.slice ? std::min(1.f, (float)t / T_HOVER) : 0.f;

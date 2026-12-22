@@ -15,12 +15,12 @@
     --text: #ececf2;
     --muted: #8e8e9d;
     --dim: #646472;
-    --accent: #ff00f0;
-    --accent-bright: #ff5cf6;
-    --accent-top: #931190;
-    --accent-bot: #571158;
-    --accent-soft: rgba(255, 0, 240, 0.16);
-    --accent-line: rgba(255, 84, 246, 0.45);
+    --accent: #2680eb;
+    --accent-bright: #67a6f1;
+    --accent-top: #20579b;
+    --accent-bot: #163965;
+    --accent-soft: rgba(38, 128, 235, 0.18);
+    --accent-line: rgba(103, 166, 241, 0.48);
     --danger: #f87171;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -808,7 +808,7 @@
         <div class="pref-ctrl">
           <label class="switch" title="Auto accent from hub picture"><input id="prefAutoAccent" type="checkbox"><span></span></label>
           <span style="font-size:10.5px;color:var(--muted);">Auto</span>
-          <input id="prefAccent" class="color-in" type="color" value="#ff00f0">
+          <input id="prefAccent" class="color-in" type="color" value="#2680eb">
         </div>
       </div>
 
@@ -872,13 +872,13 @@ const KEASE = hasNode ? path.join(process.env.APPDATA || '', 'Kease') : '';
 let dir = '', catalog = {}, wheels = [], layout = {}, defaults = {};
 let keaseFolders = [], keaseKeys = {};
 let cur = '', selSlice = 0, selTool = -1, curView = 'wheel', dirty = false;
-let hubImgSrc = '', accentHex = '#ff00f0';
+let hubImgSrc = '', accentHex = '#2680eb';
 let iniMap = {};
 
 // ---------- color helpers (matching Overlay.cpp SetAccent) ----------
 function hexToRgb(h) {
   h = h.replace('#', '');
-  if (h.length !== 6) return [255, 0, 240];
+  if (h.length !== 6) return [38, 128, 235];
   return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
 }
 function rgbToHex(r, g, b) {
@@ -894,7 +894,7 @@ function shadeHex(a, f) {
   return rgbToHex(A[0] * f, A[1] * f, A[2] * f);
 }
 function applyAccent(hex) {
-  accentHex = /^#[0-9a-f]{6}$/i.test(hex) ? hex : '#ff00f0';
+  accentHex = /^#[0-9a-f]{6}$/i.test(hex) ? hex : '#2680eb';
   const [r, g, b] = hexToRgb(accentHex);
   const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
   const tint = lum > 0.62 ? shadeHex(accentHex, 0.70) : accentHex;
@@ -978,7 +978,7 @@ function loadIniAndTheme() {
   } else if (picData) {
     accentFromImage(picData, hex => { applyAccent(hex); renderWheel(); });
   } else {
-    applyAccent('#ff00f0');
+    applyAccent('#2680eb');
   }
   syncPrefsUI();
 }

@@ -1,59 +1,55 @@
 <p align="center">
-  <img src="logo.png" width="120" alt="Wursi logo: a pink stool">
+  <img src="logo.png" width="120" alt="Wursi logo">
 </p>
 
 <h1 align="center">Wursi</h1>
 
 <p align="center">
-  <b>A radial menu for After Effects that knows what you selected.</b><br>
+  <b>A context-aware radial menu for After Effects.</b><br>
   Hold <kbd>Shift</kbd>+<kbd>Space</kbd>, flick to a tool, let go.
 </p>
 
 <p align="center">
-  <a href="https://github.com/kmlanj/wursi/releases/latest"><img src="https://img.shields.io/github/v/release/kmlanj/wursi?color=ff00f0&label=download" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/After%20Effects-2024%2B-9999ff" alt="After Effects 2024 or later">
+  <a href="https://github.com/kmlanj/wursi/releases/latest"><img src="https://img.shields.io/github/v/release/kmlanj/wursi?color=2680eb&label=download" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/After%20Effects-2024%2B-2680eb" alt="After Effects 2024 or later">
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4" alt="Windows 10 or 11">
 </p>
 
 <p align="center">
-  <img src="docs/hero.gif" width="460" alt="The wheel opening over a layer, with the Arrange group unfolding its tools">
+  <img src="docs/hero.gif" width="460" alt="Wursi opening with a staggered bounce over a shape layer and unfolding the Operators group">
 </p>
 
 ## Features
 
 ### It changes with your selection
 
-Select a text layer and you get text tools; select keyframes and you get eases. There are wheels for layers, text, shapes, solids, precomps, cameras, keyframes, masks and effects. The middle names the wheel and the pill below says what's selected.
+Select a text layer and you get text tools; select keyframes and you get eases; with nothing selected you get **Create**, **Organize**, **Fold**, and **Settings**. There are wheels for layers, text, shapes, solids, precomps, cameras, keyframes, masks, effects, and empty selection.
 
-<p align="center"><img src="docs/contexts.png" width="620" alt="Four wheels: Text, Shape, Mask and Effect"></p>
+<p align="center"><img src="docs/contexts.png" width="620" alt="Four wheels: Text, Shape, Mask and Nothing selected"></p>
 
-### Groups unfold into tools
+### Groups unfold into floating petals
 
-Point at a group and its tools open as an outer ring. Let go over a tool to run it. The pill shows what the tool does. A group with a single tool runs it straight away. Anchor opens as a 3×3 grid.
+Point at a group and its tools unfold as rounded outer petals. Let go over a tool to run it. A group with a single tool runs straight away, and **Anchor** opens as a 3×3 grid. The wheel clamps cleanly inside the screen so outer petals and the anchor grid never clip at monitor edges.
 
 <p align="center">
   <img src="docs/ring.png" width="400" alt="The Operators group on the shape wheel, unfolded into Trim, Repeater, Round, Offset, Zig Zag and Wiggle">
   <img src="docs/anchor.png" width="360" alt="The Anchor group as a 3 by 3 grid">
 </p>
 
-### An ease wheel for keyframes
+### Ease wheel, normalized Copy/Paste & Kease presets
 
-Select keyframes and every slice is an ease, drawn as its curve. Point at one and the middle shows the graph with its handles and a dot playing it. Hold, Copy, Paste and Loop sit on the same wheel.
+Select keyframes and every slice is an ease drawn as its curve. Hover one and the hub plays the live Bezier curve with handles and an area fill.
+- **Normalized Copy / Paste Ease:** Copies all selected keyframe segments as normalized velocity ratios (with spatial arc-length sampling for curved motion paths), so pasting reproduces the same curve across different durations, value deltas, directions, and property types.
+- **Kease presets:** Wursi reads your Kease presets straight from Kease's folder. Add a whole Kease folder as one group or single presets as slices—overshoot and anticipation presets add the in-between keyframes for you.
 
-<p align="center"><img src="docs/ease.png" width="420" alt="The ease wheel with In Med highlighted and its graph in the middle"></p>
+<p align="center"><img src="docs/ease.png" width="420" alt="The ease wheel with In Med highlighted and its live graph in the middle"></p>
 
-### Your Kease presets
+### Built to stay fast and out of your way
 
-Wursi reads your Kease presets straight from Kease's own folder. Add a whole Kease folder as one group, or single presets as slices. Presets with overshoot or anticipation add the in-between keyframes for you.
-
-<p align="center"><img src="docs/kease.png" width="420" alt="A group of Kease overshoot presets unfolded on the ease wheel"></p>
-
-### Built not to get in your way
-
-- **Flick filter:** moving fast across a slice on the way to another doesn't light it up or open it.
-- **One undo per action:** every tool is a single <kbd>Ctrl</kbd>+<kbd>Z</kbd>.
-- **Light:** the wheel is native C++ drawing on its own thread, at 2–7 ms a frame. After Effects only does any work when you open it.
-- **Your picture in the middle:** <kbd>Ctrl</kbd>+right-click the middle of the wheel to pick a photo or GIF. The wheel takes its accent colour from it.
+- **Native C++ Direct2D:** Draws on its own thread at ~2–6 ms a frame with cached geometry, cached text layouts, and zero background polling while closed.
+- **Flick filter & strict hit bounds:** Moving fast across a slice on the way to another doesn't trigger it, and clicking anywhere outside visible slices/petals cleanly dismisses the wheel.
+- **One undo per action:** Every tool is a single <kbd>Ctrl</kbd>+<kbd>Z</kbd>.
+- **Adaptive accent & custom center image:** Defaults to Adobe Spectrum blue (`#2680EB`) to match After Effects natively, or upload any photo / animated GIF in **Settings → Prefs** and the wheel adapts its accent color automatically.
 
 ## Install
 
@@ -67,38 +63,35 @@ Wursi reads your Kease presets straight from Kease's own folder. Add a whole Kea
 | Do this | What happens |
 |---|---|
 | Hold <kbd>Shift</kbd>+<kbd>Space</kbd>, move to a tool, let go | Runs the tool |
-| Tap <kbd>Shift</kbd>+<kbd>Space</kbd> quickly | The wheel stays open: click a tool |
-| Click outside the wheel, or right-click | Closes it |
-| <kbd>Ctrl</kbd>+right-click the middle | Choose the picture in the middle |
+| Tap <kbd>Shift</kbd>+<kbd>Space</kbd> quickly | Keeps the wheel open in click mode |
+| Press <kbd>Shift</kbd>+<kbd>Space</kbd> again, <kbd>Esc</kbd>, right-click, or click outside | Closes the wheel |
+| Hold <kbd>Shift</kbd>+<kbd>Space</kbd> with nothing selected → **Settings** | Opens the Wursi settings panel |
 
-## Settings
+## Settings (Interactive Wheel Studio)
 
-Open them in After Effects from **Window → Extensions → Wursi**.
+Open them from **Window → Extensions → Wursi** (or via the **Settings** slice when nothing is selected).
 
 <p align="center">
-  <img src="docs/panel.png" width="330" alt="The Wursi settings panel showing the shape wheel's groups and tools">
-  <img src="docs/curve.png" width="250" alt="The ease curve editor with two handles">
+  <img src="docs/panel.png" width="500" alt="Wursi Interactive Wheel Studio showing the clickable wheel and selected slice inspector">
+  <img src="docs/prefs.png" width="240" alt="Wursi Prefs tab with circular center image cropper and animation controls">
 </p>
 
-1. Pick a wheel at the top, for example **Keyframes** or **Text layer**. The preview shows it as it will open.
-2. Change it:
-   - **Groups:** add with **+ Group**, rename by typing over the name, hide with the checkbox, delete with ✕, drag ⋮⋮ to reorder.
-   - **Tools:** add with **+ Tool…** at the bottom of a group, rename, hide, delete, or drag ⋮⋮ to reorder them or move them to another group. <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> moves the focused row.
-   - **Ease curves:** **+ Tool… → New ease curve…**, or ✎ on an ease, opens the editor. Drag the two handles, or type the numbers.
-   - **Kease:** **+ Kease folder…** adds a whole folder as a group. Single presets are in **+ Tool…**.
-3. Press **Save**. The wheel uses your changes the next time you open it, with no restart.
+- **Wheel view (click-to-edit):** Click any slice directly on the wheel to fan out its outer petals and edit it in the inspector—rename, toggle on/off, rotate `◀ CCW` / `CW ▶`, drag tools to reorder, or click `+` to add a group, direct tool, custom ease curve, or Kease folder via the searchable picker.
+- **List view:** Overview of every slice (including hidden ones) with drag-and-drop to reorder groups or move tools between groups.
+- **Prefs view:** Customize your **Center image** (drag-to-pan + zoom cropper supporting PNG, JPG, WebP, and animated GIFs), **Animation speed**, **Bounce amount**, **Staggered entrance**, **Hotkey**, **Wheel scale**, **Hold threshold**, and **Accent color**. Animation, scale, hold time, accent, and center image apply immediately on the next <kbd>Shift</kbd>+<kbd>Space</kbd>; hotkey changes apply after restarting After Effects.
 
-**Reset wheel** puts the shown wheel back to the built-in one, and **Revert** drops unsaved changes. Aim for 8 slices: up to 12 still works, and the panel warns you past that.
+All preferences are stored in `wursi.ini` next to the plugin (`Support Files\Plug-ins\Wursi`):
 
-The hotkey, size and hold time are in `wursi.ini`, in the plugin folder (`Support Files\Plug-ins\Wursi`). Restart After Effects after editing it.
-
-| Key | Default | |
+| Key | Default | Description |
 |---|---|---|
 | `hotkey` | `Shift+Space` | Ctrl, Shift or Alt plus Space, Tab, Tilde, A–Z, 0–9 or F1–F24 |
-| `holdMs` | `250` | Let go on nothing after holding longer than this and the wheel closes. A quicker tap keeps it open. |
-| `scale` | `0.7` | Size, on top of Windows display scaling |
-| `accent` | from your picture | `#RRGGBB` to choose the colour yourself |
-| `debug` | off | `1` writes `%TEMP%\wursi.log` |
+| `holdMs` | `250` | Release past this duration to close; quicker tap stays in click mode |
+| `scale` | `0.7` | Size multiplier on top of Windows display scaling |
+| `animSpeed` | `1.0` | Animation speed multiplier (`0` = instant/off, lower = slower) |
+| `animBounce` | `1.55` | Spring bounce overshoot (`0` = smooth ease, higher = bouncier) |
+| `animStagger` | `1` | `1` = clockwise staggered entrance, `0` = simultaneous |
+| `accent` | from image (`#2680EB`) | `#RRGGBB` override |
+| `debug` | `0` | `1` writes `%TEMP%\wursi.log` |
 
 ## Build from source
 
@@ -114,8 +107,8 @@ Change the `AE_PLUGINS` line in `build.cmd` to your After Effects folder. The bu
 | Path | What |
 |---|---|
 | `native/Wursi.cpp` | AEGP plugin: reads the selection, runs actions through `wursi.jsx` |
-| `native/Overlay.cpp` | The wheel: hooks, layered window, Direct2D drawing, animation |
+| `native/Overlay.cpp` | The wheel: hooks, layered window, Direct2D drawing, animations |
 | `native/Layout.h`, `native/Config.cpp` | Built-in wheels and the `layout.txt` reader |
-| `wursi.jsx` | Every action (ExtendScript), each one undo step |
-| `panel/` | The settings panel (CEP) |
+| `wursi.jsx` | Every action (ExtendScript), normalized Copy/Paste Ease, one undo step per tool |
+| `panel/` | Interactive Wheel Studio settings panel (CEP) |
 | `test/selftest.jsx` | Run it in a new project via File → Scripts → Run Script File |
