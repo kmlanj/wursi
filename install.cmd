@@ -5,6 +5,11 @@ rem   install.cmd "D:\Adobe After Effects 2024"   -> that one
 rem Close After Effects first. Program Files needs an administrator prompt (right-click > Run as administrator).
 setlocal
 set "HERE=%~dp0"
+if not exist "%HERE%Wursi\Wursi.aex" (
+  echo Wursi\Wursi.aex is missing. This installer runs from the unzipped release, not the source code:
+  echo https://github.com/kmlanj/wursi/releases/latest
+  exit /b 1
+)
 set "AE=%~1"
 if not defined AE for /d %%d in ("%ProgramFiles%\Adobe\Adobe After Effects *") do set "AE=%%d"
 if not exist "%AE%\Support Files\AfterFX.exe" (

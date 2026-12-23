@@ -1,5 +1,5 @@
 // Wursi self-test. Run in a fresh, EMPTY After Effects project:
-//   "G:\ae\Adobe After Effects 2024\Support Files\AfterFX.exe" -r G:\App\wursi\test\selftest.jsx
+//   "<After Effects>\Support Files\AfterFX.exe" -r <repo>\test\selftest.jsx
 // For each action: assert it changed something, run Edit > Undo once (command 16), assert the state is back.
 // That proves "one Ctrl+Z per action". Checks only read values, so they add no undo steps of their own.
 // Results go to test\selftest.log next to this file.

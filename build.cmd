@@ -1,9 +1,10 @@
 @echo off
 rem Builds overlay_demo.exe and Wursi.aex, then installs into After Effects' Plug-ins\Wursi.
 rem   build.cmd demo  -> only the standalone overlay demo (no AE SDK needed)
+rem Installs into the newest After Effects under Program Files; set AE_PLUGINS to its Plug-ins folder if yours is elsewhere.
 setlocal
 set "ROOT=%~dp0"
-set "AE_PLUGINS=G:\ae\Adobe After Effects 2024\Support Files\Plug-ins"
+if not defined AE_PLUGINS for /d %%d in ("%ProgramFiles%\Adobe\Adobe After Effects *") do set "AE_PLUGINS=%%d\Support Files\Plug-ins"
 cd /d "%ROOT%"
 
 for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "VS=%%i"
@@ -31,6 +32,10 @@ cl /nologo /D "MSWindows" /EP /Tc obj\WursiPiPL.rrc > obj\WursiPiPL.rc || exit /
 rc /nologo /fo obj\WursiPiPL.res obj\WursiPiPL.rc || exit /b 1
 link /nologo /DLL /OUT:Wursi.aex obj\Wursi.obj obj\Overlay.obj obj\Config.obj obj\WursiPiPL.res %LIBS% || exit /b 1
 
+if not exist "%AE_PLUGINS%\..\AfterFX.exe" (
+  echo Built Wursi.aex, not installed: After Effects not found. Set AE_PLUGINS to its "Support Files\Plug-ins" folder.
+  exit /b 1
+)
 if not exist "%AE_PLUGINS%\Wursi" mkdir "%AE_PLUGINS%\Wursi"
 copy /y wursi.jsx "%AE_PLUGINS%\Wursi\" >nul
 copy /y logo.png "%AE_PLUGINS%\Wursi\" >nul

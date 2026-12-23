@@ -102,7 +102,7 @@ build.cmd        :: builds Wursi.aex and installs it (close After Effects first)
 build.cmd demo   :: only overlay_demo.exe, which renders the wheel to a BMP (no SDK needed)
 ```
 
-Change the `AE_PLUGINS` line in `build.cmd` to your After Effects folder. The build also links `panel\` as a CEP extension. Unsigned panels need `PlayerDebugMode=1` under `HKCU\Software\Adobe\CSXS.11`; `install.cmd` sets it for you.
+It installs into the newest After Effects under `Program Files`. If yours is somewhere else, run `setx AE_PLUGINS "D:\path\to\Adobe After Effects 2024\Support Files\Plug-ins"` once and open a new terminal. The build also links `panel\` as a CEP extension. Unsigned panels need `PlayerDebugMode=1` under `HKCU\Software\Adobe\CSXS.11`; `install.cmd` sets it for you.
 
 | Path | What |
 |---|---|
@@ -112,3 +112,7 @@ Change the `AE_PLUGINS` line in `build.cmd` to your After Effects folder. The bu
 | `wursi.jsx` | Every action (ExtendScript), normalized Copy/Paste Ease, one undo step per tool |
 | `panel/` | Interactive Wheel Studio settings panel (CEP) |
 | `test/selftest.jsx` | Run it in a new project via File → Scripts → Run Script File |
+
+## License
+
+[MIT](LICENSE). Icons are from [Lucide](https://lucide.dev); see [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
