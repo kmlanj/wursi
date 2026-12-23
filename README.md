@@ -5,7 +5,7 @@
 <h1 align="center">Wursi</h1>
 
 <p align="center">
-  <b>A vibecoded slop context-aware radial menu for After Effects.</b><br>
+  <b>A vibecoded context-aware radial menu for After Effects.</b><br>
   Hold <kbd>Shift</kbd>+<kbd>Space</kbd>, flick to a tool, let go.
 </p>
 
