@@ -28,10 +28,14 @@ copy /y "%HERE%Wursi\logo.png" "%DEST%\" >nul
 rem Keep your own settings on an update.
 if not exist "%DEST%\wursi.ini" copy "%HERE%Wursi\wursi.ini" "%DEST%\" >nul
 
-rem The settings panel (Window > Extensions > Wursi). It isn't signed, so CEP's debug mode lets it load.
-set "EXT=%APPDATA%\Adobe\CEP\extensions\com.wursi.settings"
-xcopy /e /i /y /q "%HERE%com.wursi.settings" "%EXT%" >nul
-for %%v in (11 12) do reg add "HKCU\Software\Adobe\CSXS.%%v" /v PlayerDebugMode /t REG_SZ /d 1 /f >nul
+rem The settings panel (Window > Extensions > Wursi) goes in the all-users folder: the administrator prompt may have run this
+rem as another account. Without administrator rights it goes in this account's folder.
+set "EXT=Adobe\CEP\extensions\com.wursi.settings"
+xcopy /e /i /y /q "%HERE%com.wursi.settings" "%CommonProgramFiles(x86)%\%EXT%" >nul 2>nul || xcopy /e /i /y /q "%HERE%com.wursi.settings" "%APPDATA%\%EXT%" >nul || (echo Can't install the settings panel. & exit /b 1)
+rem It isn't signed, so CEP's debug mode lets it load. That is per account: set it for everyone signed in (local, domain, Entra).
+for /f %%u in ('reg query HKU ^| "%SystemRoot%\System32\findstr.exe" /r /e "S-1-5-21-[0-9-]* S-1-12-1-[0-9-]*"') do (
+  for %%v in (11 12 13) do reg add "%%u\Software\Adobe\CSXS.%%v" /v PlayerDebugMode /t REG_SZ /d 1 /f >nul 2>nul
+)
 
 echo Installed into %AE%.
 echo Start After Effects, hold Shift+Space over the comp. Settings: Window ^> Extensions ^> Wursi.
