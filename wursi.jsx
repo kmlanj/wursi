@@ -1356,7 +1356,7 @@ $.global.Wursi = (function () {
     if (id === "settings") {
       var cmd = app.findMenuCommandId("Wursi");
       if (cmd) app.executeCommand(cmd);
-      else notice("open Window > Extensions > Wursi");
+      else alert("The Wursi settings panel isn't installed. Run install.cmd (or build.cmd from source) again, then restart After Effects.", "Wursi");
       return;
     }
     var fn = action(id), c = activeComp();

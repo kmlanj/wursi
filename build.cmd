@@ -41,7 +41,12 @@ copy /y wursi.jsx "%AE_PLUGINS%\Wursi\" >nul
 copy /y logo.png "%AE_PLUGINS%\Wursi\" >nul
 if not exist "%AE_PLUGINS%\Wursi\wursi.ini" copy wursi.ini "%AE_PLUGINS%\Wursi\" >nul
 rem The settings panel (Window > Extensions > Wursi): linked, not copied, so edits show on reopen.
-if not exist "%APPDATA%\Adobe\CEP\extensions\com.wursi.settings" mklink /J "%APPDATA%\Adobe\CEP\extensions\com.wursi.settings" "%ROOT%panel" >nul
+rem Look through the link: one left dangling by a moved repo still "exists". rmdir only drops a link or an empty folder.
+set "EXT=%APPDATA%\Adobe\CEP\extensions\com.wursi.settings"
+if not exist "%EXT%\index.html" (
+  if exist "%EXT%" rmdir "%EXT%"
+  mklink /J "%EXT%" "%ROOT%panel" >nul
+)
 tasklist /fi "imagename eq AfterFX.exe" | "%SystemRoot%\System32\find.exe" /i "AfterFX.exe" >nul && (
   echo Built Wursi.aex. After Effects is running: close it and run build.cmd again to install the plugin.
   exit /b 0
