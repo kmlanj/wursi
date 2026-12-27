@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include "AEConfig.h"
 #include "AE_GeneralPlug.h"
@@ -190,6 +191,27 @@ std::string JsString(const std::string& s) {
   return out + "'";
 }
 
+// AE can refuse the first script after launch ("Can not run a script while a modal dialog is waiting for response") though no
+// dialog is open, then take the next one. So ask with a script that does nothing, without AE's error box, before an action.
+bool ScriptsReady() {
+  AEGP_MemHandle res = nullptr, err = nullptr;
+  AEGP_ErrReportState state{};
+  g_util->AEGP_StartQuietErrors(&state);
+  g_util->AEGP_ExecuteScript(g_id, "'ok'", FALSE, &res, &err);
+  g_util->AEGP_EndQuietErrors(FALSE, &state);
+  bool ok = false;
+  void* p = nullptr;
+  if (res) {
+    if (g_mem->AEGP_LockMemHandle(res, &p) == A_Err_NONE && p) {
+      ok = !strcmp((char*)p, "ok");
+      g_mem->AEGP_UnlockMemHandle(res);
+    }
+    g_mem->AEGP_FreeMemHandle(res);
+  }
+  if (err) g_mem->AEGP_FreeMemHandle(err);
+  return ok;
+}
+
 void RunAction(const std::string& id) {
   WIN32_FILE_ATTRIBUTE_DATA fa{};
   GetFileAttributesExW((g_dir + L"wursi.jsx").c_str(), GetFileExInfoStandard, &fa);
@@ -208,7 +230,7 @@ void RunAction(const std::string& id) {
   if (res) g_mem->AEGP_FreeMemHandle(res);
 }
 
-A_Err IdleHook(AEGP_GlobalRefcon, AEGP_IdleRefcon, A_long*) {
+A_Err IdleHook(AEGP_GlobalRefcon, AEGP_IdleRefcon, A_long* max_sleepPL) {
   if (!g_haveMain) {  // the main window may not exist yet when the plugin loads
     HWND main = nullptr;
     g_util->AEGP_GetMainHWND(&main);
@@ -218,7 +240,20 @@ A_Err IdleHook(AEGP_GlobalRefcon, AEGP_IdleRefcon, A_long*) {
   std::string id;
   id.swap(g_pending);
   ReleaseSRWLockExclusive(&g_pendingLock);
-  if (!id.empty()) RunAction(id);
+  static std::string waiting;  // the action to run once AE takes scripts
+  static int tries = 0;
+  if (!id.empty()) waiting = id, tries = 0;
+  if (!waiting.empty()) {
+    id.swap(waiting);
+    waiting.clear();  // taken first: AE can idle again inside a script
+    if (ScriptsReady() || ++tries >= 30) {  // still refused: run it anyway, so AE shows why
+      if (tries) Log("ran after %d refused tries", tries);
+      RunAction(id);
+    } else {
+      if (waiting.empty()) waiting = id;
+      if (max_sleepPL && *max_sleepPL > 1) *max_sleepPL = 1;  // idle again soon (1/60 s)
+    }
+  }
   // Only when the wheel opens: no work for AE the rest of the time (a big keyframe selection is a big collection).
   if (g_wantCtx.exchange(false)) UpdateContext();
   return A_Err_NONE;
